@@ -207,9 +207,9 @@ function render(){
  render0();
  if(!before||before===S._scrollKey||!S.ready||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
  const screen=document.getElementById("scr");if(!screen?.animate)return;
- const main=["home","alb","me","map"], back=main.includes(S.view)&&!main.includes(oldView);
+ const main=["home","alb","me","map"];
  const tab=main.includes(S.view)&&main.includes(oldView);
- screen.animate(tab?[{opacity:.65},{opacity:1}]:[{opacity:.78,transform:"translateX("+(back?-12:18)+"px)"},{opacity:1,transform:"none"}],{duration:tab?180:260,easing:"cubic-bezier(.22,1,.36,1)"});
+ screen.animate([{opacity:tab?.82:.88},{opacity:1}],{duration:tab?180:220,easing:"cubic-bezier(.22,1,.36,1)"});
 }
 function render0(){
  if(!S.ready){app.innerHTML=`<div class=empty style="padding-top:40vh">Loading your library…</div>`;return}
