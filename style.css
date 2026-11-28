@@ -382,3 +382,12 @@ html.tt *,html.tt *::before,html.tt *::after{transition:background-color .5s var
 
 /* Match Home year selector typography to Places heading. */
 .top.ht .yl select#yr{font:inherit;font-size:28px!important;font-weight:700;letter-spacing:inherit;line-height:inherit;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+
+/* Shared album detail layout: category, personal and Drive. */
+.scr.album-detail-screen{overflow-x:hidden;overscroll-behavior-x:none;min-width:0}
+.scr.album-detail-screen>[data-drive-detail]{min-width:0;width:100%}
+.scr.album-detail-screen [data-drive-subfolders]:empty{display:none}
+.scr.album-detail-screen [data-drive-detail]>.dalb-grid{margin-inline:-21px;width:auto;min-width:0;gap:8px;max-width:none}
+.scr.album-detail-screen .dalb-grid>.dalb-media{min-width:0;max-width:100%}
+.scr.album-detail-screen .dalb-grid>.dalb-media img{display:block;width:100%;max-width:100%;object-fit:cover}
+.scr.album-detail-screen .detail-info{min-width:0;overflow-wrap:anywhere}
