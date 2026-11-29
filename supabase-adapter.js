@@ -190,19 +190,24 @@ const off=()=>Object.assign(new Error("You're offline. Check your connection and
 const AS={
  async upload(f,onProgress){
   if(!navigator.onLine)throw off();
-  await ses();
+  const session=await ses(),owner=session.user.id;
+  if(!f||!Number.isSafeInteger(f.size)||f.size<=0)throw new Error("Empty or invalid file");
+  if(!/^image\/|^video\//i.test(f.type||""))throw new Error("Unsupported media type");
+  const checkOwner=async()=>{if(uid!==owner||(await sb.auth.getSession()).data.session?.user.id!==owner)throw new Error("Account changed during upload")};
+  await checkOwner();
 
   const mode=(f._th||f._forceSupabase)?"supabase":(f._mode||window.LUMEN_MODE||"supabase"); // f._mode: dipakai backup otomatis/impor agar tidak bergantung pada pilihan global
 
   if(mode=="drive"){
    
    const did=await LDrive.up(f,(p,l,t)=>onProgress&&onProgress(p,l,t));
+   await checkOwner();
    META.set(did,{prov:"drive",did,bs:"done",cid:LDrive.lastCid});
    return{id:did,url:"",sizeBytes:f.size};
   }
 
   const big=!f._th&&f.size>BIG&&window.tus;
-  const key=`${uid}/${f._th?"thumbs/":""}${big?f.lastModified+"_"+f.size:Date.now()+"_"+Math.random().toString(36).slice(2,7)}_${f.name.replace(/[^\w.-]/g,"_")}`;
+  const key=`${owner}/${f._th?"thumbs/":""}${big?f.lastModified+"_"+f.size:Date.now()+"_"+Math.random().toString(36).slice(2,7)}_${f.name.replace(/[^\w.-]/g,"_")}`;
 
   const report=(p,l,t)=>{
    if(onProgress)onProgress(p,l,t);
@@ -214,7 +219,9 @@ const AS={
 
   if(result.error)throw navigator.onLine?result.error:off();
 
-  const{data}=await sb.storage.from("photos").createSignedUrl(key,3600);
+  await checkOwner();
+  const{data,error:signError}=await sb.storage.from("photos").createSignedUrl(key,3600);
+  if(signError)console.warn("Uploaded file URL unavailable",signError);
 
   if(!f._th){
    const m={prov:"supabase",bs:"none"};
@@ -228,14 +235,16 @@ const AS={
      LDrive.lastErr=e.message;
     }
    }
+   await checkOwner();
    META.set(key,m);
   }
 
-  return{id:key,url:data.signedUrl,sizeBytes:f.size};
+  return{id:key,url:data?.signedUrl||"",sizeBytes:f.size};
  },
 
  async delete(id){
   if(id&&id.includes("/")){
+   const session=await ses();if(!uid||session.user.id!==uid||!id.startsWith(uid+"/"))throw new Error("Invalid storage ownership");
    const{error}=await sb.storage.from("photos").remove([id]);
    if(error)throw error;
   }
