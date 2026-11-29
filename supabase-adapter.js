@@ -6,15 +6,17 @@ const sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY,{auth:{persist
 window.sb=sb;let uid,SP;const R={},L={},TM={},RT=new Set(),META=new Map();
 const OR="lumen_orphans",orph=()=>{try{if(!uid)return [];const a=JSON.parse(localStorage.getItem(OR)||"[]");return Array.isArray(a)?a.filter(r=>r.user_id===uid):[]}catch(e){return[]}},setOr=a=>{if(!uid)return;const old=JSON.parse(localStorage.getItem(OR)||"[]");if(!Array.isArray(old))throw new Error("Invalid recovery queue");localStorage.setItem(OR,JSON.stringify([...old.filter(r=>r.user_id!==uid),...a.filter(r=>r.user_id===uid)]))};
 const login=()=>LumenLogin.show(sb); // UI ada di login.js; autentikasi tetap Supabase (signInWithPassword/signUp)
-const ses=()=>SP||(SP=sb.auth.getSession().then(async r=>{const s=r.data.session||await login();uid=s.user.id;return s}));
-
-sb.auth.onAuthStateChange(ev=>{
-  if(ev=="SIGNED_OUT"&&uid){
-    signedCache.clear();META.clear();SP=null;uid=null;
+let authGeneration=0;
+const ses=()=>SP||(SP=sb.auth.getSession().then(async r=>{const generation=authGeneration;const s=r.data.session||await login();if(generation!==authGeneration)throw new Error("Session changed");uid=s.user.id;return s}).catch(e=>{SP=null;throw e}));
+sb.auth.onAuthStateChange((ev,session)=>{
+  if((ev==="SIGNED_OUT"&&uid)||(uid&&session?.user.id&&session.user.id!==uid)){
+    authGeneration++;signedCache.clear();META.clear();SP=null;uid=null;
     Object.keys(R).forEach(k=>delete R[k]);
+    Object.keys(L).forEach(k=>delete L[k]);
     Object.values(TM).forEach(clearTimeout);
-    location.replace(location.pathname+location.search+"#home");
-  }
+    RT.clear();
+    setTimeout(()=>{location.hash="home";location.reload()},0);
+  }else if(session&&uid===session.user.id){SP=Promise.resolve(session)}
 });
 
 // Session-scoped signed URL cache: metadata changes must not reload unchanged media.
