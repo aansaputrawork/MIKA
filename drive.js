@@ -57,13 +57,13 @@ D.orphanWarn=()=>toast("The file is in Google Drive, but saving its details fail
 const drives=()=>{const s=D.st;if(!s)return[];if(s.drives)return s.drives;return s.connected?[{id:"",email:s.email,status:s.status,folder_id:s.folder_id,folder_name:s.folder_name,auto_backup:s.auto_backup,is_default:true}]:[]};
 const live=()=>drives().filter(d=>d.status=="connected"),ok=()=>live().length>0,dflt=()=>drives().find(d=>d.is_default)||drives()[0];
 const dr=id=>drives().find(d=>d.id==id)||dflt();
-window.getBlob=async p=>{if(p._blob instanceof Blob)return p._blob;if(p.sp=="drive"){const cid=p.gconn||p.cid||p.drive_conn_id||"";const fid=p.aid||p.gid||p.source_drive_id;if(!fid)throw E("error","Google Drive file ID is missing");const r=await raw("import_download",{conn_id:cid,file_id:fid});if(!r.ok){const j=await r.json().catch(()=>({}));throw E(j.code||"error",j.message||"Couldn't download this file from Google Drive")}p._blob=await r.blob();if(!p._blob.size)throw E("error","Google Drive returned an empty file");return p._blob}const r=await fetch(p.url);if(!r.ok)throw E("error","Couldn't read the file from MIKA Cloud ("+r.status+")");return r.blob()};
+window.getBlob=async p=>{if(p._blob instanceof Blob)return p._blob;if(p.sp=="drive"){const cid=p.gconn||p.cid||p.drive_conn_id||"";const fid=p.aid||p.gid||p.source_drive_id;if(!fid)throw E("error","Google Drive file ID is missing");const r=await raw("import_download",{conn_id:cid,file_id:fid});if(!r.ok){const j=await r.json().catch(()=>({}));throw E(j.code||"error",j.message||"Couldn't download this file from Google Drive")}p._blob=await r.blob();if(!p._blob.size)throw E("error","Google Drive returned an empty file");return p._blob}let r=await fetch(p.url);if([400,401,403].includes(r.status)&&window.LSB?.freshMediaURL){r=await fetch(await LSB.freshMediaURL(p))}if(!r.ok)throw E("error","Couldn't read the file from MIKA Cloud ("+r.status+")");return r.blob()};
 // URL yang bisa diputar <video>. Video di Supabase: signed URL biasa. Video yang hanya ada di Google Drive: URL stream bertanda tangan
 // dari Edge Function (mendukung Range, jadi bisa seek). Di-cache sampai mendekati kedaluwarsa (6 jam).
 const VS={};
 window.vidSrc=async p=>{if(p.sp!="drive"&&p.url)return p.url;const id=p.aid||p.gid;if(!id)throw E("error","Video file not found");
- const h=VS[id];if(h&&h.e>Date.now())return h.u;
- const j=await call("stream_url",{conn_id:p.gconn||"",file_id:id,mime:p.type||""});if(!j.url)throw E("error");VS[id]={u:j.url,e:Date.now()+5*36e5};return j.url};
+ const key=JSON.stringify([D.uid,p.gconn||p.cid||p.drive_conn_id||"",id]);const h=VS[key];if(h&&h.e>Date.now())return h.u;
+ const j=await call("stream_url",{conn_id:p.gconn||p.cid||p.drive_conn_id||"",file_id:id,mime:p.type||""});if(!j.url)throw E("error");VS[key]={u:j.url,e:Date.now()+5*36e5};return j.url};
 window.lBadge=p=>p.sp=="drive"?'<i class=lb>Drive</i>':p.bs=="done"?'<i class=lb>S + Drive</i>':p.bs=="failed"?'<i class="lb f">Backup failed</i>':"";
 window.lLoc=p=>p.sp=="drive"?" · Google Drive":p.bs=="done"?" · Supabase + Drive":p.bs=="failed"?" · Supabase (Drive backup failed)":p.sp=="supabase"?" · Supabase":"";
 window.storagePicker=()=>{const d=dflt(),o=ok(),a=o&&d&&d.auto_backup,L=live();
