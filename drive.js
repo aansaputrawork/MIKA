@@ -52,7 +52,7 @@ D.renameAlbumFolder=(connId,fileId,name)=>call("rename_gallery_folder",{conn_id:
 D.trashAlbumFolder=(connId,fileId)=>call("trash_gallery_folder",{conn_id:connId,file_id:fileId});
 
 D.init=()=>{const q=new URLSearchParams(location.search),r=q.get("drive");if(r){history.replaceState(null,"",location.pathname+location.hash);toast(r=="connected"?"Google Drive connected":"Couldn't connect Google Drive ("+(q.get("reason")||"error")+")")}if(q.get("share")){history.replaceState(null,"",location.pathname+location.hash);toast("Receiving shared files…")}sb.auth.getSession().then(({data:{session}})=>{D.uid=session&&session.user.id;D.refresh().then(()=>setTimeout(D.tick,1500))});if(LSB.orphans())D.orphanWarn()};
-D.orphanWarn=()=>toast("The file is in Google Drive, but saving its details failed.",{l:"Retry",f:async()=>{try{toast("Recovered: "+await LSB.retryOrphans())}catch(e){toast("Failed: "+e.message)}}});
+D.orphanWarn=()=>toast("Media uploaded, but saving its details failed.",{l:"Retry",f:async()=>{try{toast("Recovered: "+await LSB.retryOrphans())}catch(e){toast("Failed: "+e.message)}}});
 // ---- Banyak akun Google Drive ----
 const drives=()=>{const s=D.st;if(!s)return[];if(s.drives)return s.drives;return s.connected?[{id:"",email:s.email,status:s.status,folder_id:s.folder_id,folder_name:s.folder_name,auto_backup:s.auto_backup,is_default:true}]:[]};
 const live=()=>drives().filter(d=>d.status=="connected"),ok=()=>live().length>0,dflt=()=>drives().find(d=>d.is_default)||drives()[0];
@@ -347,7 +347,7 @@ const netOK=()=>{if(!navigator.onLine)return false;if(!cfg().wifi)return true;co
 const idb=(m,k,v)=>new Promise((res,rej)=>{const o=indexedDB.open("mika_ab",1);o.onupgradeneeded=()=>o.result.createObjectStore("h");o.onerror=()=>rej(o.error);
  o.onsuccess=()=>{const t=o.result.transaction("h",m=="get"?"readonly":"readwrite"),s=t.objectStore("h"),r=m=="get"?s.get(k):m=="set"?s.put(v,k):s.delete(k);t.oncomplete=()=>res(r.result);t.onerror=()=>rej(t.error)}});
 const dropShare=f=>{if(f._shareKey)caches.open("mika-share").then(c=>c.delete(f._shareKey)).catch(()=>{})};
-function enqueue(files){const L=lib(),inQ=new Set(AB.q.map(f=>f._shareKey||fpOf(f)));let add=0;
+function enqueue(files){const inQ=new Set(AB.q.map(f=>f._shareKey||fpOf(f)));let add=0;
  for(const f of files){if(!isMedia(f))continue;const k=f._shareKey||fpOf(f);if(inQ.has(k)||AB.skip.has(k))continue;inQ.add(k);AB.q.push(f);add++}
  if(add)pump();return add}
 async function pump(){if(AB.run)return;AB.run=true;AB.n=0;AB.bad=0;AB.cap=false;let dfail=0;
@@ -357,7 +357,8 @@ async function pump(){if(AB.run)return;AB.run=true;AB.n=0;AB.bad=0;AB.cap=false;
   try{if(f._shareOwner&&((await sb.auth.getSession()).data.session?.user.id!==f._shareOwner||D.uid!==f._shareOwner)){AB.q.shift();continue}if(await isDup(f)){AB.q.shift();dropShare(f);continue}await ingest(f,{mode:dest(),prog:()=>{}});AB.q.shift();AB.n++;dropShare(f)}
   catch(e){AB.q.shift();
    if(e.code=="offline"){AB.q.unshift(f);AB.msg="Waiting for connection…";break}
-   AB.skip.add(fpOf(f));AB.bad++;console.warn("MIKA auto backup failed",f.name,e);
+   if(e.code==="metadata_pending"){AB.skip.add(f._shareKey||fpOf(f));D.orphanWarn();AB.bad++;continue}
+   AB.skip.add(f._shareKey||fpOf(f));AB.bad++;console.warn("MIKA auto backup failed",f.name,e);
    if(e.code=="cloud_quota"){AB.cap=true;AB.q.length=0;AB.msg="MIKA Cloud storage is full.";break}}
   dfail+=D.uf-u0;D.uf=u0; // gagal cadangan Drive tercatat di bs="failed"; jangan memunculkan toast "Retry" untuk proses senyap
  }
