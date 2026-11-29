@@ -399,11 +399,13 @@ window.LViewer=function(id,list,srcEl,opts={}){
   toast(on?"Added to Favorites":"Removed from Favorites");
   try{await save(null,p.id,{...p},"photos")}catch(_){p.fav=!on;info()}};
  v.querySelector("[data-d]").onclick=async()=>{const p=cur();toast("Preparing\u2026");try{await dlSave(fname(p),await getBlob(p))}catch(e){toast("Couldn't download: "+(e&&e.message||"unknown error"))}};
- v.querySelector("[data-s]").onclick=async()=>{const p=cur();if(/^data:/.test(p.url))return toast("Sharing isn't available for sample photos");
+ const shareButton=v.querySelector("[data-s]");
+ if(shareButton)shareButton.onclick=async()=>{const p=cur();if(/^data:/.test(p.url))return toast("Sharing isn't available for sample photos");
   try{const b=await getBlob(p),name=fname(p),file=new File([b],name,{type:b.type||p.type||"application/octet-stream"});if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({title:p.name,files:[file]});return}
    const u=p.url?new URL(p.url,location.href).href:"";if(navigator.share&&u){await navigator.share({title:p.name,url:u});return}if(u&&navigator.clipboard){await navigator.clipboard.writeText(u);toast("Link copied")}else toast("Sharing isn't available here")
   }catch(e){if(e&&e.name=="AbortError")return;toast("Couldn't share this file: "+(e.message||"unknown error"))}};
- v.querySelector("[data-t]").onclick=()=>{const p=cur(),vid=isVid(p);pauseAll();
+ const deleteButton=v.querySelector("[data-t]");
+ if(deleteButton)deleteButton.onclick=()=>{const p=cur(),vid=isVid(p);pauseAll();
   confirmDelete([p],()=>{closeP(true);delPhotos([p])},{title:vid?"Delete video?":"Delete photo?",sub:"It will be moved to Recently Deleted."})};
 };
 })();

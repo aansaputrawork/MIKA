@@ -5,11 +5,11 @@ const { test } = require("node:test");
 
 const source = readFileSync("supabase-adapter.js", "utf8");
 
-function adapter(getSession, login) {
+function adapter(getSession, login, services = {}) {
   let notify;
   let reloads = 0;
   const window = { LUMEN_CONFIG: { SUPABASE_URL: "https://test.invalid", SUPABASE_ANON_KEY: "test" } };
-  const client = { auth: { getSession, onAuthStateChange: callback => { notify = callback; } } };
+  const client = { ...services, auth: { getSession, onAuthStateChange: callback => { notify = callback; } } };
   vm.runInNewContext(source, {
     window, supabase: { createClient: () => client }, LumenLogin: { show: login },
     history: { replaceState() {} }, location: { reload: () => { reloads++; } },
@@ -44,4 +44,47 @@ test("supports login from an empty initial session and reloads on account switch
   app.notify("SIGNED_IN", session("second"));
   await assert.rejects(app.window.claude.use("user"), /Session changed/);
   assert.equal(app.reloads(), 1);
+});
+
+test("loads all owner rows and signs media in bounded batches", async () => {
+  const owner = "test-owner";
+  const ids = Array.from({length: 1051}, (_, index) => String(index).padStart(4, "0"));
+  const signed = [];
+  let pages = 0;
+  const app = adapter(async () => response(session(owner)), undefined, {
+    from(table) {
+      assert.equal(table, "photos");
+      let cursor = "";
+      return {
+        select() { return this; },
+        eq(key, value) { assert.deepEqual([key, value], ["user_id", owner]); return this; },
+        order(key) { assert.equal(key, "id"); return this; },
+        limit(size) { assert.equal(size, 500); return this; },
+        gt(key, value) { assert.equal(key, "id"); cursor = value; return this; },
+        then(done) {
+          pages++;
+          done({data: ids.filter(id => id > cursor).slice(0, 500)
+            .map(id => ({id, data: {aid: owner + "/" + id}, storage_path: owner + "/" + id}))});
+        },
+      };
+    },
+    storage: {
+      from(bucket) {
+        assert.equal(bucket, "photos");
+        return {
+          async createSignedUrls(paths) {
+            assert.ok(paths.length <= 200);
+            signed.push(...paths);
+            return {data: paths.map(path => ({path, signedUrl: "https://test.invalid/" + path}))};
+          },
+        };
+      },
+    },
+  });
+  await app.window.claude.use("user");
+  const rows = await app.window.LSB.reload("photos");
+  assert.equal(pages, 3);
+  assert.equal(rows.length, 1051);
+  assert.equal(signed.length, rows.length);
+  assert.match(rows.at(-1).doc.url, /1050$/);
 });

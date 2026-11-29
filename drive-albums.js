@@ -175,8 +175,8 @@
    }
    const p = page(account, "root");
    setContent(rootSlot.querySelector("[data-drive-accounts]"), ds.length > 1 ? `<label>Account <select data-drive-account>${ds.map(d => `<option value="${esc(d.id)}" ${d.id === account ? "selected" : ""}>${esc(d.email || "Google Drive")}</option>`).join("")}</select></label>` : "");
-   setContent(rootSlot.querySelector("[data-drive-folders]"), folderCard(account, root, false) + folders(p).map(f => folderCard(account, f)).join(""));
-   setContent(rootSlot.querySelector("[data-drive-status]"), status(p, ""));
+   setContent(rootSlot.querySelector("[data-drive-folders]"), folders(p).map(f => folderCard(account, f)).join(""));
+   setContent(rootSlot.querySelector("[data-drive-status]"), status(p, "No Google Drive folders."));
    observe(rootSlot, account);
   } else if (S.view === "albdrive" && detailSlot?.isConnected && route) {
    const {conn} = route, id = current().id, p = page(conn, id), items = media(conn, p);
