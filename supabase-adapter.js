@@ -6,17 +6,33 @@ const sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY,{auth:{persist
 window.sb=sb;let uid,SP;const R={},L={},TM={},RT=new Set(),META=new Map();
 const OR="lumen_orphans",orph=()=>{try{if(!uid)return [];const a=JSON.parse(localStorage.getItem(OR)||"[]");return Array.isArray(a)?a.filter(r=>r.user_id===uid):[]}catch(e){return[]}},setOr=a=>{if(!uid)return;const old=JSON.parse(localStorage.getItem(OR)||"[]");if(!Array.isArray(old))throw new Error("Invalid recovery queue");localStorage.setItem(OR,JSON.stringify([...old.filter(r=>r.user_id!==uid),...a.filter(r=>r.user_id===uid)]))};
 const login=()=>LumenLogin.show(sb); // UI ada di login.js; autentikasi tetap Supabase (signInWithPassword/signUp)
-let authGeneration=0;
-const ses=()=>SP||(SP=sb.auth.getSession().then(async r=>{const generation=authGeneration;const s=r.data.session||await login();if(generation!==authGeneration)throw new Error("Session changed");uid=s.user.id;return s}).catch(e=>{SP=null;throw e}));
-sb.auth.onAuthStateChange((ev,session)=>{
-  if((ev==="SIGNED_OUT"&&uid)||(uid&&session?.user.id&&session.user.id!==uid)){
-    authGeneration++;signedCache.clear();META.clear();SP=null;uid=null;
+let authGeneration=0, observedOwner, reloading=false;
+function ses(){
+ if(reloading)return Promise.reject(new Error("Session changed"));
+ if(SP)return SP;
+ const generation=authGeneration;
+ const pending=sb.auth.getSession().then(async ({data,error})=>{
+  if(error)throw error;
+  if(generation!==authGeneration)throw new Error("Session changed");
+  const session=data.session||await login();
+  if(generation!==authGeneration||(observedOwner!==undefined&&observedOwner!==session.user.id))throw new Error("Session changed");
+  uid=session.user.id;
+  return session;
+ }).catch(error=>{if(SP===pending)SP=null;throw error});
+ return SP=pending;
+}
+sb.auth.onAuthStateChange((event,session)=>{
+  const previousOwner=observedOwner;
+  observedOwner=session?.user.id??null;
+  if(reloading)return;
+  if((event==="SIGNED_OUT"&&(uid||SP))||(observedOwner&&(uid||previousOwner)&&(uid||previousOwner)!==observedOwner)){
+    authGeneration++;reloading=true;signedCache.clear();META.clear();SP=null;uid=null;
     Object.keys(R).forEach(k=>delete R[k]);
     Object.keys(L).forEach(k=>delete L[k]);
     Object.values(TM).forEach(clearTimeout);
     RT.clear();
-    setTimeout(()=>{location.hash="home";location.reload()},0);
-  }else if(session&&uid===session.user.id){SP=Promise.resolve(session)}
+    setTimeout(()=>{history.replaceState(history.state,"","#home");location.reload()},0);
+  }else if(session&&uid===observedOwner){SP=Promise.resolve(session)}
 });
 
 // Session-scoped signed URL cache: metadata changes must not reload unchanged media.
