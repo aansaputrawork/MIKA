@@ -125,7 +125,7 @@ function initMap(){const el=document.getElementById("map");if(!el)return;const p
 async function exifDate(f){try{if(!/jpe?g/i.test(f.type))return 0;const d=new DataView(await f.slice(0,262144).arrayBuffer());if(d.getUint16(0)!=0xFFD8)return 0;let o=2;while(o<d.byteLength-4){const m=d.getUint16(o),l=d.getUint16(o+2);if(m==0xFFE1&&d.getUint32(o+4)==0x45786966){const t=o+10,le=d.getUint16(t)==0x4949,g16=x=>d.getUint16(x,le),g32=x=>d.getUint32(x,le),fi=(p,tag)=>{const n=g16(p);for(let i=0;i<n;i++){const e=p+2+i*12;if(g16(e)==tag)return e}return -1},st=e=>{const c=g32(e+4),q=c>4?t+g32(e+8):e+8;let r="";for(let i=0;i<c-1;i++)r+=String.fromCharCode(d.getUint8(q+i));return r},i0=t+g32(t+4),ex=fi(i0,0x8769);let e=-1;if(ex>=0){const q=t+g32(ex+8);e=fi(q,0x9003);if(e<0)e=fi(q,0x9004)}if(e<0)e=fi(i0,0x0132);if(e<0)return 0;const m2=st(e).match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);return m2?new Date(+m2[1],m2[2]-1,+m2[3],+m2[4],+m2[5],+m2[6]).getTime():0}if((m&0xFF00)!=0xFF00)break;o+=2+l}}catch(e){}return 0}
 async function mkThumb(f){try{const bm=await createImageBitmap(f),k=Math.min(1,900/Math.max(bm.width,bm.height)),c=document.createElement("canvas");c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);c.getContext("2d").drawImage(bm,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,"image/jpeg",.8));return{file:Object.assign(new File([b],"t_"+f.name+".jpg",{type:"image/jpeg"}),{_th:1}),w:bm.width,h:bm.height}}catch(e){return null}}
 const purging=new Set();
-async function purge(l){let failed=0,done=0,cleanup=0;for(const p of l){if(purging.has(p.id))continue;purging.add(p.id);try{await col("photos").doc(p.id).delete();done++;for(const key of [p.sp==="drive"?null:p.aid,p.tid])if(key)try{await assets.delete(key)}catch(e){cleanup++;console.warn("Storage cleanup failed",e)}}catch(e){failed++;console.warn("Photo deletion failed",e)}finally{purging.delete(p.id)}}if(failed||cleanup)toast(failed?`${failed} items could not be deleted`:"Some storage cleanup failed");return {done,failed,cleanup}}
+async function purge(l){let failed=0,done=0,cleanup=0;for(const p of l){if(purging.has(p.id)||trashBusy.has(p.id))continue;purging.add(p.id);try{await col("photos").doc(p.id).delete();done++;for(const key of [p.sp==="drive"?null:p.aid,p.tid])if(key)try{await assets.delete(key)}catch(e){cleanup++;console.warn("Storage cleanup failed",e)}}catch(e){failed++;console.warn("Photo deletion failed",e)}finally{purging.delete(p.id)}}if(failed||cleanup)toast(failed?`${failed} items could not be deleted`:"Some storage cleanup failed");return {done,failed,cleanup}}
 function flip(fn){const f=()=>app.querySelectorAll(".mi[data-id]"),bf=new Map(),screen=document.getElementById("scr"),top=screen?.scrollTop||0,view=S.view;f().forEach(e=>bf.set(e.dataset.id,e.getBoundingClientRect()));fn();if(S.view!==view)return;const next=document.getElementById("scr");if(next)next.scrollTop=top;if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;f().forEach(e=>{const b=bf.get(e.dataset.id);if(!b)return;const a=e.getBoundingClientRect(),dx=b.left-a.left,dy=b.top-a.top;if(dx||dy)e.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:"none"}],{duration:260,easing:"cubic-bezier(.22,1,.36,1)"})})}
 function gone(ids,fn){
  const screen=document.getElementById("scr"),grid=screen?.querySelector(".mas");
@@ -145,10 +145,30 @@ function gone(ids,fn){
   });
  },180);
 }
-function delPhotos(list,exit){const ids=new Set(list.map(p=>p.id)),now=Date.now();
- gone(ids,()=>{S.photos=S.photos.filter(p=>!ids.has(p.id));S.trash=[...S.trash.filter(p=>!ids.has(p.id)),...list.map(p=>({...p,del:now}))];if(exit){S.selOn=false;S.sel.clear()}render();
- if(!S.demo)list.forEach(p=>save(null,p.id,{...p,del:now},"photos").catch(()=>{}));
- toast(list.length>1?list.length+" items moved to Recently Deleted":"Moved to Recently Deleted",{l:"Undo",f:()=>{S.trash=S.trash.filter(p=>!ids.has(p.id));S.photos=[...S.photos.filter(p=>!ids.has(p.id)),...list];render();if(!S.demo)list.forEach(p=>save(null,p.id,p,"photos").catch(()=>{}))}})});}
+const trashBusy=new Set();
+async function changeTrash(list,deleted){
+ const ok=[],failed=[];
+ for(const p of list){
+  if(trashBusy.has(p.id)||purging.has(p.id)){failed.push(p);continue}
+  trashBusy.add(p.id);
+  try{const {del,...q}=p;if(!S.demo)await save(null,p.id,deleted?{...q,del:deleted}:q,"photos");ok.push(p)}
+  catch(e){failed.push(p)}finally{trashBusy.delete(p.id)}
+ }
+ if(failed.length)toast(failed.length+" items could not be "+(deleted?"deleted":"recovered"));
+ return ok;
+}
+async function recoverPhotos(list){
+ const ok=await changeTrash(list,0);if(!ok.length)return;
+ const ids=new Set(ok.map(p=>p.id));
+ gone(ids,()=>{S.trash=S.trash.filter(p=>!ids.has(p.id));S.photos=[...S.photos.filter(p=>!ids.has(p.id)),...ok.map(({del,...q})=>q)];S.sel.clear();render()});
+ toast(ok.length+" items recovered");
+}
+async function delPhotos(list,exit){
+ const now=Date.now(),ok=await changeTrash(list,now);if(!ok.length)return;
+ const ids=new Set(ok.map(p=>p.id));
+ gone(ids,()=>{S.photos=S.photos.filter(p=>!ids.has(p.id));S.trash=[...S.trash.filter(p=>!ids.has(p.id)),...ok.map(p=>({...p,del:now}))];if(exit){S.selOn=false;S.sel.clear()}render();
+ toast(ok.length>1?ok.length+" items moved to Recently Deleted":"Moved to Recently Deleted",{l:"Undo",f:()=>recoverPhotos(ok)});});
+}
 const EXT={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/svg+xml":"svg","image/svg":"svg","image/heic":"heic","image/heif":"heif","image/avif":"avif","image/tiff":"tiff","image/bmp":"bmp","video/mp4":"mp4","video/webm":"webm","video/quicktime":"mov","video/x-m4v":"m4v","video/mpeg":"mpeg","video/x-matroska":"mkv"};
 const fname=p=>{let n=(p.name||"photo").replace(/[\\\/:*?"<>|]/g,"_");if(!/\.[a-z0-9]{1,12}$/i.test(n)){const ext=EXT[p.type]||(isVid(p)?"mp4":"");if(ext)n+="."+ext}return n};
 async function dlSave(filename,data,album){try{if(!window.LDL||typeof LDL.save!="function")throw new Error("Download service is not ready");const blob=data instanceof Blob?data:new Blob([data]);const r=await LDL.save(blob,filename,{album:album||"MIKA"});if(r&&r.msg)toast(r.msg);if(r&&r.kind==="pending")return false;if(r&&r.kind==="cancelled")return false;return !!(r&&(r.kind==="saved"||r.kind==="shared"))}catch(e){if(e&&e.name==="AbortError")return false;toast(e&&e.code==="too_large"?"File is too large":"Couldn't save: "+(e&&e.message||"unknown error"));return false}}
@@ -349,7 +369,7 @@ function bind(){
  $$("[data-sx]",e=>e.onclick=()=>{S.selOn=false;S.sel.clear();render()});
  const sp=()=>S.photos.filter(p=>S.sel.has(p.id)),fin=()=>{S.selOn=false;S.sel.clear();render()};
  $$("[data-trash]",e=>e.onclick=()=>{S.view="albtrash";render()});
- $$("[data-srec]",e=>e.onclick=async()=>{const l=S.trash.filter(p=>S.sel.has(p.id));if(!l.length)return toast("Select items first");const ids=new Set(l.map(p=>p.id));gone(ids,()=>{S.trash=S.trash.filter(p=>!ids.has(p.id));S.photos=[...S.photos.filter(p=>!ids.has(p.id)),...l.map(({del,...q})=>q)];S.sel.clear();render()});toast(l.length>1?l.length+" items recovered":"1 item recovered");if(!S.demo)for(const p of l){const{del,...q}=p;try{await save(null,p.id,q,"photos")}catch(_){}}});
+ $("[data-srec]",e=>e.onclick=async()=>{const l=S.trash.filter(p=>S.sel.has(p.id));if(!l.length)return toast("Select items first");e.disabled=true;try{await recoverPhotos(l)}finally{e.disabled=false}});
  $$("[data-spd]",e=>e.onclick=()=>{const l=S.trash.filter(p=>S.sel.has(p.id));if(!l.length)return toast("Select items first");const n=l.length;confirmDelete(l,async()=>{const ids=new Set(l.map(p=>p.id));if(S.demo){gone(ids,()=>{S.trash=S.trash.filter(p=>!ids.has(p.id));S.sel.clear();render()});return}const result=await purge(l);S.sel.clear();render();if(result.done&&!result.failed&&!result.cleanup)toast(result.done+" items deleted");await window.LSB?.reload("photos").catch(()=>toast("Could not refresh library"))})});
  $$("[data-srm]",e=>e.onclick=async()=>{const l=sp(),a=S.albums.find(z=>z.id==S.album);if(!a||!l.length)return toast("Select photos first");const rm=new Set(l.map(p=>p.id)),ids=(a.ids||[]).filter(z=>!rm.has(z));await save(null,a.id,{...a,ids,cover:rm.has(a.cover)?(ids[0]||""):a.cover},"albums");toast("Removed from album");fin()});
  $$("[data-sco]",e=>e.onclick=async()=>{const l=sp(),a=S.albums.find(z=>z.id==S.album);if(!a)return;if(l.length!=1)return toast("Select one photo");if(isVid(l[0]))return toast("Select one photo");await AlbumCovers.commit(AlbumCovers.key("album",a.id),()=>getBlob(l[0]));fin()});
