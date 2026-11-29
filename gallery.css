@@ -388,3 +388,9 @@
 @media(prefers-reduced-motion:reduce){
  .pv-top,.pv-bot,.pv-bg{animation:none;transition:none}
 }
+
+.people-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.people-faces{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,100px),1fr));gap:16px}
+.people-face{display:grid;gap:5px;text-align:left;min-width:0;padding:0}
+.people-face img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:20px}
+.people-face .mu{font-size:12px}

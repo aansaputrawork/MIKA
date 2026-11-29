@@ -246,18 +246,19 @@ function render0(){
  else if(v=="albdrive"&&window.DriveAlbums){h=DriveAlbums.detail()}
  else if(v=="col"||v=="album"||v=="albsm"){
   const a=v=="album"?S.albums.find(x=>x.id==S.album):null;
+  const people=v==="albsm"&&S.sm.key==="c_People"&&window.MikaPeople&&!S.selOn;
   let l=v=="albsm"?S.photos.filter(S.sm.f).sort((x,y)=>y.date-x.date):a?S.photos.filter(p=>(a.ids||[]).includes(p.id)):inMon(S.year,S.mon);
   const all=l;if(S.cat!="All")l=l.filter(p=>p.cat==S.cat);
-  const coverKey=a?AlbumCovers.key("album",a.id):v==="albsm"&&S.sm.key?AlbumCovers.key("category",S.sm.key):"";
+  const coverKey=a?AlbumCovers.key("album",a.id):v==="albsm"&&S.sm.key&&!S.sm.faceAlbum?AlbumCovers.key("category",S.sm.key):"";
   const cov=(a&&S.photos.find(p=>p.id===a.cover))||all.find(p=>!isVid(p))||all[0];
   const sz=all.reduce((sum,p)=>sum+(p.size||0),0),ds=all.map(p=>+D(p)).sort((x,y)=>x-y),fd=d=>new Date(d).toLocaleDateString(undefined,{month:"short",day:"numeric"});
   const header=S.selOn?'<div class="top sel detail-edge"><button class=chip data-sx>Cancel</button><button class=chip data-sall>All</button></div>':
-   detailHeader(`<button class=ic data-go="${a?"alb":v==="albsm"?(S.sm.back||"alb"):"home"}" aria-label=Back>${ico("back")}</button>`,
+   detailHeader(`<button class=ic ${v==="albsm"&&S.sm.faceAlbum?"data-people-back":`data-go="${a?"alb":v==="albsm"?(S.sm.back||"alb"):"home"}"`} aria-label=Back>${ico("back")}</button>`,
    `<button class=ic data-selb title="Select">${ico("check")}</button><button class=ic data-go=search>${ico("search")}</button><button class=ic data-up aria-label="Upload">${ico("plus")}</button>`);
   const actions=(a?'<button class=chip data-albmenu>Manage</button>':"")+(!a&&coverKey?'<button class=chip data-cover>Change Cover</button>':"");
   h=header+detailHero(coverKey,v==="albsm"?S.sm.t:a?a.name:MON[S.mon],cov?T(cov):"",
    `<div class=mu>${pl(all.length,"item")} · ${mb(sz)}</div><div class=mu>${ds.length?fd(ds[0])+" – "+fd(ds.at(-1)):"No dates"}</div>`,actions,cov?vta(cov):"")+
-   (v==="albsm"?"":`<div class=pills>${CATS.map(c=>`<button class="pill ${c===S.cat?"a":""}" data-cat=${c}>${c}</button>`).join("")}</div>`)+masonry(l)}
+   (v==="albsm"?"":`<div class=pills>${CATS.map(c=>`<button class="pill ${c===S.cat?"a":""}" data-cat=${c}>${c}</button>`).join("")}</div>`)+(people?MikaPeople.markup():masonry(l))}
  else if(v=="alb"){h=albUI()}else if(v=="alb0"){
   const auto=[["Favorites",S.photos.filter(p=>p.fav)],["Videos",S.photos.filter(isVid)],...CATS.slice(1,7).map(c=>[c,S.photos.filter(p=>p.cat==c)])].filter(x=>x[1].length);
   const card=(n,l,id)=>`<div ${id?`data-al="${id}"`:`data-auto="${n}"`}>${l[0]?`<img src="${T(l[0])}"${vta(l[0])}>`:`<div class=e></div>`}<b>${esc(n)}</b><div class=mu>${l.length} items</div></div>`;

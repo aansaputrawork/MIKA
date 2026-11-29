@@ -10,11 +10,11 @@ const ANIMAL=new Set(["bird","cat","dog","horse","sheep","cow","elephant","bear"
 const ARCH=/castle|palace|church|mosque|monastery|triumphal arch|dome|lighthouse|bridge|viaduct|obelisk|stupa|library|cinema|barn|boathouse|bell cote|greenhouse|patio|fountain|water tower|bookshop|restaurant|prison|planetarium|altar|totem|megalith|street sign|traffic light|turnstile/i;
 const TRAVEL=/seashore|sandbar|pier|boat|ship|liner|airliner|gondola|canoe|catamaran|trimaran|schooner|yawl|balloon|minibus|streetcar|trolleybus|school bus|locomotive|bullet train|passenger car|backpack|tent|sleeping bag|paddle|speedboat|aircraft carrier|jeep|cab\b|moped|motor scooter|snowmobile|ski\b/i;
 const NAT=/valley|volcano|alp\b|cliff|geyser|coral reef|promontory|lakeside|daisy|flower|rapeseed|corn\b|acorn|buckeye|fungus|agaric|stinkhorn|earthstar|bolete|mushroom|lady's slipper|hay\b|fish|shark|ray\b|bee\b|butterfly|beetle|spider|snake|lizard|frog|turtle|crab|jellyfish|owl|eagle|parrot|duck|goose|swan|penguin|monkey/i;
-// Urutan keputusan: orang (1 besar = Portraits, selain itu People) -> hewan -> bangunan -> perjalanan -> alam -> Other. Video selalu Motion.
+// Urutan keputusan: orang (People) -> hewan -> bangunan -> perjalanan -> alam -> Other. Video selalu Motion.
 async function autoCat(f){if(f.type.startsWith("video"))return"Motion";if(!f.type.startsWith("image"))return"Other";
- try{const m=await loadAI(),bm=await createImageBitmap(f),k=Math.min(1,320/Math.max(bm.width,bm.height)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(bm.width*k));c.height=Math.max(1,Math.round(bm.height*k));c.getContext("2d").drawImage(bm,0,0,c.width,c.height);
-  const ds=(await m.det.detect(c,10)).filter(o=>o.score>.5),ps=ds.filter(o=>o.class=="person"),A=c.width*c.height;
-  if(ps.length)return ps.length==1&&ps[0].bbox[2]*ps[0].bbox[3]>.12*A?"Portraits":"People";
+ try{const m=await loadAI(),bm=await createImageBitmap(f),k=Math.min(1,320/Math.max(bm.width,bm.height)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(bm.width*k));c.height=Math.max(1,Math.round(bm.height*k));c.getContext("2d").drawImage(bm,0,0,c.width,c.height);bm.close();
+  const ds=(await m.det.detect(c,10)).filter(o=>o.score>.5);
+  if(ds.some(o=>o.class==="person"))return"People";
   if(ds.some(o=>ANIMAL.has(o.class)))return"Nature";
   for(const r of await m.net.classify(c,3)){if(r.probability<.15)continue;if(ARCH.test(r.className))return"Architecture";if(TRAVEL.test(r.className))return"Travel";if(NAT.test(r.className))return"Nature"}
   return"Other"}catch(e){LF.aiFail=1;return"Other"}}
