@@ -34,7 +34,8 @@ async function sign(rows,raw){
   else missing.push(path);
  }
  if(missing.length){
-  const {data}=await sb.storage.from("photos").createSignedUrls(missing,86400);
+  const {data,error}=await sb.storage.from("photos").createSignedUrls(missing,86400);
+  if(error)throw error;
   (data||[]).forEach(x=>{
    if(x.signedUrl){M[x.path]=x.signedUrl;if(uid===owner&&signedOwner===owner)signedCache.set(x.path,{url:x.signedUrl,expires:now+86400000})}
   });
@@ -243,7 +244,7 @@ const AS={
 
 const DL={save:async({filename,data,album})=>window.LDL?LDL.save(data,filename,{album}):(()=>{const a=document.createElement("a"),u=URL.createObjectURL(data);a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);return{kind:"saved",msg:"Saved to Downloads"}})()}; // jalur sebenarnya ada di download.js
 window.claude={use:async n=>{const s=await ses();if(n=="user")return{id:async()=>s.user.id,me:async()=>({name:s.user.user_metadata?.name||"",email:s.user.email})};return{db:DB,assets:AS,downloads:DL}[n]||null}};
-window.LSB={reload:n=>load(n),loaded:n=>!!R[n],docs:n=>(R[n]||[]).map(r=>({...r.doc,id:r.id})),meta:(k,v)=>META.set(k,v),orphans:()=>orph().length,
+window.LSB={async freshMediaURL(p){const owner=uid,key=p.aid;if(!owner||typeof key!=="string"||!key.startsWith(owner+"/"))throw new Error("Invalid media path");const {data,error}=await sb.storage.from("photos").createSignedUrl(key,3600);if(error)throw error;if(uid!==owner)throw new Error("Account changed");if(!data?.signedUrl)throw new Error("Media URL unavailable");signedCache.set(key,{url:data.signedUrl,expires:Date.now()+3600000});p.url=data.signedUrl;return p.url},reload:n=>load(n),loaded:n=>!!R[n],docs:n=>(R[n]||[]).map(r=>({...r.doc,id:r.id})),meta:(k,v)=>META.set(k,v),orphans:()=>orph().length,
  async retryOrphans(){const owner=uid;if(!owner)throw new Error("Authentication required");const a=orph(),keep=[];for(const r of a){if(uid!==owner)throw new Error("Account changed");const{error}=await sb.from("photos").insert(r);if(error){if(error.code!=="23505"){keep.push(r);continue}const {data, error:check}=await sb.from("photos").select("id,storage_path,google_drive_file_id").eq("user_id",owner).eq("id",r.id).maybeSingle();if(check||!data||data.storage_path!== (r.storage_path||null)||data.google_drive_file_id!==(r.google_drive_file_id||null))keep.push(r)}}if(uid!==owner)throw new Error("Account changed");setOr(keep);await load("photos");return a.length-keep.length},
  async logout(){await sb.auth.signOut();location.reload()}};
 })();
