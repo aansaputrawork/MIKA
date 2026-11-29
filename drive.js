@@ -121,11 +121,12 @@ const MIME={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",w
 const guessMime=n=>MIME[(String(n||"").split(".").pop()||"").toLowerCase()]||"";
 const isMedia=f=>/^(image|video)\//.test(f.type||"")||!!guessMime(f.name);
 const fpOf=f=>[f.name,f.size,f.lastModified].join("|");
+const contentHash=async f=>{if(f.size>32*1024*1024||!globalThis.crypto?.subtle)return "";try{return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await f.arrayBuffer())),b=>b.toString(16).padStart(2,"0")).join("")}catch(e){return ""}};
 // Indeks perpustakaan untuk deteksi duplikat. Memakai data adapter (bukan S) supaya tidak bergantung pada kapan UI selesai render.
 const lib=()=>{const fp=new Set(),ns=new Set(),dr=new Set(),all=[...LSB.docs("photos"),...((typeof S!="undefined"&&S.trash)||[])];
  for(const p of all){if(p.src_fp)fp.add(p.src_fp);if(p.name&&p.size)ns.add(p.name+"|"+p.size);[p.source_drive_id,p.gid,p.sp=="drive"?p.aid:null].forEach(x=>x&&dr.add(x))}
  return{fp,ns,dr,used:all.reduce((a,p)=>a+(p.sp=="drive"?0:(+p.size||0)),0)}};
-const isDup=(f,L)=>L.fp.has(fpOf(f))||L.ns.has(f.name+"|"+f.size);
+const isDup=async f=>{const hash=await contentHash(f);return !!hash&&LSB.docs("photos").some(p=>!p.del&&p.sha256===hash&&Number(p.size)===f.size)};
 const isoDate=s=>Date.parse(String(s||"").replace(/^(\d{4}):(\d\d):(\d\d) /,"$1-$2-$3T"))||0;
 const saveRow=async(id,row)=>{if(typeof save=="function")return save(null,id,row,"photos");return(await window.claude.use("db")).collection("photos").doc(id).set(row)};
 
@@ -346,14 +347,14 @@ const netOK=()=>{if(!navigator.onLine)return false;if(!cfg().wifi)return true;co
 const idb=(m,k,v)=>new Promise((res,rej)=>{const o=indexedDB.open("mika_ab",1);o.onupgradeneeded=()=>o.result.createObjectStore("h");o.onerror=()=>rej(o.error);
  o.onsuccess=()=>{const t=o.result.transaction("h",m=="get"?"readonly":"readwrite"),s=t.objectStore("h"),r=m=="get"?s.get(k):m=="set"?s.put(v,k):s.delete(k);t.oncomplete=()=>res(r.result);t.onerror=()=>rej(t.error)}});
 const dropShare=f=>{if(f._shareKey)caches.open("mika-share").then(c=>c.delete(f._shareKey)).catch(()=>{})};
-function enqueue(files){const L=lib(),inQ=new Set(AB.q.map(fpOf));let add=0;
- for(const f of files){if(!isMedia(f))continue;if(isDup(f,L)){dropShare(f);continue}const k=fpOf(f);if(inQ.has(k)||AB.skip.has(k))continue;inQ.add(k);AB.q.push(f);add++}
+function enqueue(files){const L=lib(),inQ=new Set(AB.q.map(f=>f._shareKey||fpOf(f)));let add=0;
+ for(const f of files){if(!isMedia(f))continue;const k=f._shareKey||fpOf(f);if(inQ.has(k)||AB.skip.has(k))continue;inQ.add(k);AB.q.push(f);add++}
  if(add)pump();return add}
 async function pump(){if(AB.run)return;AB.run=true;AB.n=0;AB.bad=0;AB.cap=false;let dfail=0;
  while(AB.q.length){
   if(!netOK()){AB.msg=cfg().wifi&&navigator.onLine?"Waiting for Wi-Fi…":"Waiting for connection…";break}
   const f=AB.q[0],u0=D.uf;AB.msg=`Backing up from phone: ${AB.n+1} of ${AB.n+AB.q.length}…`;R2();
-  try{if(f._shareOwner&&((await sb.auth.getSession()).data.session?.user.id!==f._shareOwner||D.uid!==f._shareOwner)){AB.q.shift();continue}await ingest(f,{mode:dest(),prog:()=>{}});AB.q.shift();AB.n++;dropShare(f)}
+  try{if(f._shareOwner&&((await sb.auth.getSession()).data.session?.user.id!==f._shareOwner||D.uid!==f._shareOwner)){AB.q.shift();continue}if(await isDup(f)){AB.q.shift();dropShare(f);continue}await ingest(f,{mode:dest(),prog:()=>{}});AB.q.shift();AB.n++;dropShare(f)}
   catch(e){AB.q.shift();
    if(e.code=="offline"){AB.q.unshift(f);AB.msg="Waiting for connection…";break}
    AB.skip.add(fpOf(f));AB.bad++;console.warn("MIKA auto backup failed",f.name,e);
