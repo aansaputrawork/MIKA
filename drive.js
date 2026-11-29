@@ -353,7 +353,7 @@ async function pump(){if(AB.run)return;AB.run=true;AB.n=0;AB.bad=0;AB.cap=false;
  while(AB.q.length){
   if(!netOK()){AB.msg=cfg().wifi&&navigator.onLine?"Waiting for Wi-Fi…":"Waiting for connection…";break}
   const f=AB.q[0],u0=D.uf;AB.msg=`Backing up from phone: ${AB.n+1} of ${AB.n+AB.q.length}…`;R2();
-  try{await ingest(f,{mode:dest(),prog:()=>{}});AB.q.shift();AB.n++;dropShare(f)}
+  try{if(f._shareOwner&&((await sb.auth.getSession()).data.session?.user.id!==f._shareOwner||D.uid!==f._shareOwner)){AB.q.shift();continue}await ingest(f,{mode:dest(),prog:()=>{}});AB.q.shift();AB.n++;dropShare(f)}
   catch(e){AB.q.shift();
    if(e.code=="offline"){AB.q.unshift(f);AB.msg="Waiting for connection…";break}
    AB.skip.add(fpOf(f));AB.bad++;console.warn("MIKA auto backup failed",f.name,e);
@@ -364,9 +364,22 @@ async function pump(){if(AB.run)return;AB.run=true;AB.n=0;AB.bad=0;AB.cap=false;
  if(!AB.q.length){AB.msg=AB.cap?AB.msg:(AB.n||AB.bad?`Last run: ${AB.n} backed up${AB.bad?`, ${AB.bad} failed`:""}${dfail?`, ${dfail} not copied to Drive`:""}`:AB.msg);
   if(AB.n||AB.bad)toast(AB.cap?"MIKA Cloud storage is full. Automatic backup stopped.":`Automatic backup: ${AB.n} file${AB.n==1?"":"s"} backed up${AB.bad?`, ${AB.bad} failed`:""}`)}
  R2()}
-async function shareIntake(){if(!window.caches||!(await caches.has("mika-share")))return;const c=await caches.open("mika-share"),ks=await c.keys();if(!ks.length)return;const fs=[];
- for(const k of ks){try{const r=await c.match(k),b=await r.blob();fs.push(Object.assign(new File([b],decodeURIComponent(r.headers.get("X-Name")||"shared"),{type:b.type||r.headers.get("Content-Type")||"",lastModified:+r.headers.get("X-Mod")||Date.now()}),{_shareKey:k.url}))}catch(e){}}
- if(fs.length){const n=enqueue(fs);if(n)toast(`Backing up ${n} shared file${n==1?"":"s"}…`)}}
+let sharePrompt=false;
+async function shareIntake(){
+ if(sharePrompt||!D.uid||!window.caches||!(await caches.has("mika-share")))return;
+ const owner=D.uid,c=await caches.open("mika-share"),ks=await c.keys(),pending=[];
+ for(const k of ks){const r=await c.match(k);if(r&&(!r.headers.get("X-Owner")||r.headers.get("X-Owner")===owner))pending.push(k)}
+ if(!pending.length)return;
+ sharePrompt=true;
+ try{
+  const unclaimed=[];for(const k of pending){const r=await c.match(k);if(r&&!r.headers.get("X-Owner"))unclaimed.push(k)}
+  if(unclaimed.length&&!window.confirm("Import "+unclaimed.length+" shared files into the currently signed-in MIKA account?"))return;
+  if(D.uid!==owner||(await sb.auth.getSession()).data.session?.user.id!==owner)return;
+  const fs=[];
+  for(const k of pending){try{const r=await c.match(k);if(!r)continue;const claimed=r.headers.get("X-Owner");if(claimed&&claimed!==owner)continue;const b=await r.blob();if(D.uid!==owner)return;if(!claimed){const h=new Headers(r.headers);h.set("X-Owner",owner);await c.put(k,new Response(b,{headers:h}))}fs.push(Object.assign(new File([b],decodeURIComponent(r.headers.get("X-Name")||"shared"),{type:b.type||r.headers.get("Content-Type")||"",lastModified:+r.headers.get("X-Mod")||Date.now()}),{_shareKey:k.url,_shareOwner:owner}))}catch(e){console.warn("Shared file intake failed",e)}}
+  if(D.uid===owner&&fs.length){const n=enqueue(fs);if(n)toast("Backing up "+n+" shared files…")}
+ }finally{sharePrompt=false}
+}
 async function dirPerm(h,ask){const o={mode:"read"};if(await h.queryPermission(o)=="granted")return true;return ask&&await h.requestPermission(o)=="granted"}
 async function walk(h,out,d=0){for await(const[n,e]of h.entries()){if(e.kind=="file"){if(guessMime(n))out.push(e)}else if(d<3&&!n.startsWith("."))await walk(e,out,d+1)}}
 async function scanFolder(ask){const c=cfg();if(!c.dev||!window.showDirectoryPicker||!netOK())return;
