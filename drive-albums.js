@@ -250,17 +250,7 @@
  function preview(conn, id, mediaId, source) {
   const list = media(conn, page(conn, id));
   if (!window.LViewer || !list.some(p => p.id === mediaId)) return;
-  const urls = new Set();
-  let closed = false;
-  LViewer(mediaId, list, source.querySelector("img"), {readonly: true, resolveFull: async item => {
-   if (item.type.startsWith("video/")) return vidSrc(item);
-   const blob = await getBlob(item);
-   if (closed) return "";
-   if (item.url) return item.url;
-   item.url = URL.createObjectURL(blob);
-   urls.add(item.url);
-   return item.url;
-  }, onClose: () => { closed = true; urls.forEach(url => URL.revokeObjectURL(url)); }});
+  LViewer(mediaId, list, source.querySelector("img"), {readonly: true});
  }
 
  function create(conn, id) {

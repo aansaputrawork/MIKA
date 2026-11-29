@@ -514,7 +514,7 @@ const out=[];let n=0;[[2,23,"mountain"],[3,18,"hills"],[4,29,"dunes"]].forEach((
 const DEMOALB=[{id:"da1",name:"25 Oct 2025",ids:["xa1","xr1","xr2","xr3"],cover:"xa1",thumb:REF.t1,pct:"16%",stat:"526 • 2.6GB"},{id:"da2",name:"12 Sept 2025",ids:["xa2","xf1","xf2"],cover:"xa2",thumb:REF.t2,pct:"24%",stat:"122 • 1.2GB"},{id:"da3",name:"5 Aug 2025",ids:["xf3"],cover:"xf3",thumb:REF.t1,pct:"9%",stat:"96 • 840MB"}];
 addEventListener("dragover",e=>e.preventDefault());addEventListener("drop",e=>{e.preventDefault();const f=[...(e.dataTransfer?.files||[])].filter(x=>/^(image|video)\//.test(x.type));if(f.length)upload(f)});
 addEventListener("gesturestart",e=>e.preventDefault());
-addEventListener("hashchange",()=>{document.querySelectorAll(".view,.sheet").forEach(e=>e.remove());const h=location.hash.slice(1);if(!S.ready||h===(S.view==="albdrive"?DriveAlbums.hash():S.view))return;if(h.startsWith("albdrive/")){DriveAlbums.fromHash(h);return}const ok={home:1,alb:1,me:1,map:1,search:1,col:S.mon!=null,album:!!S.album,albsm:!!S.sm,albtrash:1};if(ok[h]){S.view=h;render()}});
+addEventListener("hashchange",()=>{document.querySelectorAll(".view,.sheet").forEach(e=>e._closeViewer?e._closeViewer():e.remove());const h=location.hash.slice(1);if(!S.ready||h===(S.view==="albdrive"?DriveAlbums.hash():S.view))return;if(h.startsWith("albdrive/")){DriveAlbums.fromHash(h);return}const ok={home:1,alb:1,me:1,map:1,search:1,col:S.mon!=null,album:!!S.album,albsm:!!S.sm,albtrash:1};if(ok[h]){S.view=h;render()}});
 let _r=0;const rr=()=>{if(_r)return;_r=requestAnimationFrame(()=>{_r=0;render()})};
 {const h0=location.hash.slice(1);if(["home","alb","me","map","search"].includes(h0))S.view=h0}
 

@@ -202,10 +202,48 @@ window.LViewer=function(id,list,srcEl,opts={}){
   const fb=v.querySelector("[data-f]");if(fb){fb.classList.toggle("on",!!p.fav);fb.setAttribute("aria-pressed",p.fav?"true":"false");fb.setAttribute("aria-label",p.fav?"Remove from favorites":"Add to favorites");const sv=fb.querySelector("svg");if(sv)sv.setAttribute("fill",p.fav?"currentColor":"none")}};
  const mark=sm=>{if(!fs)return;fs.querySelectorAll(".ft.a").forEach(e=>e.classList.remove("a"));const a=fs.children[i];if(!a)return;a.classList.add("a");
   fs.scrollTo({left:a.offsetLeft-fs.clientWidth/2+a.offsetWidth/2,behavior:sm?"smooth":"auto"})};
- // ganti thumbnail dengan foto penuh untuk foto aktif dan tetangganya
- const driveFull=async p=>{if(p._fu)return p._fu;const b=await getBlob(p);return p._fu=URL.createObjectURL(b)};
- const hiRes=k=>{for(let j=k-1;j<=k+1;j++){const im=sl[j]&&sl[j].querySelector("img[data-full]");if(!im||im.dataset.done||im.dataset.loading)continue;im.dataset.loading="1";
-  (async()=>{try{const f=opts.resolveFull?await opts.resolveFull(list[j]):(list[j].sp=="drive"&&window.getBlob?await driveFull(list[j]):im.dataset.full);if(!f||im.getAttribute("src")===f)return;const x=new Image();x.onload=()=>{im.src=f;im.dataset.done="1"};x.onerror=()=>{im.dataset.loading=""};x.src=f}catch(e){im.dataset.loading=""}})()}};
+ const fullPhotos=new Map();
+ const hiRes=k=>{
+  for(const [index,url] of fullPhotos){
+   if(Math.abs(index-k)<=1)continue;
+   const image=sl[index].querySelector("img[data-full]");
+   const poster=T(list[index]);
+   if(poster)image.src=poster;else image.removeAttribute("src");
+   delete image.dataset.done;
+   URL.revokeObjectURL(url);
+   fullPhotos.delete(index);
+  }
+  for(let j=k-1;j<=k+1;j++){
+   const image=sl[j]?.querySelector("img[data-full]");
+   if(!image||image.dataset.done||image.dataset.loading)continue;
+   const photo=list[j],drive=photo.sp==="drive";
+   if(drive&&j!==k)continue;
+   image.dataset.loading="1";
+   (async()=>{
+    let url,owned=false;
+    try{
+     if(drive){
+      const blob=await getBlob(photo);
+      if(closing||!v.isConnected||Math.abs(j-i)>1)return;
+      url=URL.createObjectURL(blob);owned=true;
+     }else url=image.dataset.full;
+     if(!url||image.getAttribute("src")===url)return;
+     const preload=new Image();
+     preload.src=url;
+     await preload.decode();
+     if(closing||!v.isConnected||(drive&&Math.abs(j-i)>1))return;
+     image.src=url;
+     image.dataset.done="1";
+     if(owned){fullPhotos.set(j,url);owned=false}
+    }catch(_){
+     // Keep displaying the thumbnail so a later visit can retry.
+    }finally{
+     if(owned)URL.revokeObjectURL(url);
+     delete image.dataset.loading;
+    }
+   })();
+  }
+ };
  // foto di sebelah mengecil & memudar saat digeser
  const fx=()=>{raf=0;const w=st.clientWidth||1,fi=st.scrollLeft/w;
   for(let k=Math.max(0,Math.floor(fi)-1);k<=Math.min(sl.length-1,Math.ceil(fi)+1);k++){const o=Math.min(1,Math.abs(k-fi)),pw=sl[k].firstElementChild;pw.style.opacity=1-.5*o}};
@@ -267,7 +305,7 @@ window.LViewer=function(id,list,srcEl,opts={}){
  const closeP=(instant=false)=>{
   if(closing)return;closing=1;removeEventListener("keydown",kd);removeEventListener("resize",fit);pauseAll();
   const im=sl[i]&&sl[i].querySelector("img,video"),tg=home(cur()),from=im&&im.getBoundingClientRect();
-  const lit=document.querySelector(".dy.on");let cleaned=0;const fin=()=>{if(cleaned)return;cleaned=1;fallbackVideoUrls.forEach(u=>{try{URL.revokeObjectURL(u)}catch(_){}});list.forEach(p=>{if(p._fu){URL.revokeObjectURL(p._fu);p._fu="";if(p.sp=="drive")p._blob=null}});if(v.isConnected)v.remove();if(lit)lit.classList.remove("on");S.selDay=null;if(typeof opts.onClose==="function")try{opts.onClose()}catch(_){}};
+  const lit=document.querySelector(".dy.on");let cleaned=0;const fin=()=>{if(cleaned)return;cleaned=1;fallbackVideoUrls.forEach(u=>{try{URL.revokeObjectURL(u)}catch(_){}});fullPhotos.forEach(url=>URL.revokeObjectURL(url));fullPhotos.clear();if(v.isConnected)v.remove();if(lit)lit.classList.remove("on");S.selDay=null;if(typeof opts.onClose==="function")try{opts.onClose()}catch(_){}};
   if(instant===true){fin();return}
   // hapus semua efek tarik/zoom supaya posisi akhir bisa diukur
   st.style.transition="none";st.style.transform="";if(im)im.style.transform="";
@@ -309,6 +347,7 @@ window.LViewer=function(id,list,srcEl,opts={}){
  // desktop: klik area kosong menyembunyikan/menampilkan kontrol
  st.addEventListener("click",e=>{if(e.pointerType=="touch"||e.detail==0)return;if(e.target.closest("img,video"))return;v.classList.toggle("hb")});
 
+ v._closeViewer=()=>closeP(true);
  v.querySelector("[data-c]").onclick=closeP;
  const kd=e=>{if(!document.body.contains(v)){removeEventListener("keydown",kd);return}
   if(document.querySelector(".sheet"))return;

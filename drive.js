@@ -57,7 +57,7 @@ D.orphanWarn=()=>toast("Media uploaded, but saving its details failed.",{l:"Retr
 const drives=()=>{const s=D.st;if(!s)return[];if(s.drives)return s.drives;return s.connected?[{id:"",email:s.email,status:s.status,folder_id:s.folder_id,folder_name:s.folder_name,auto_backup:s.auto_backup,is_default:true}]:[]};
 const live=()=>drives().filter(d=>d.status=="connected"),ok=()=>live().length>0,dflt=()=>drives().find(d=>d.is_default)||drives()[0];
 const dr=id=>drives().find(d=>d.id==id)||dflt();
-window.getBlob=async p=>{if(p._blob instanceof Blob)return p._blob;if(p.sp=="drive"){const cid=p.gconn||p.cid||p.drive_conn_id||"";const fid=p.aid||p.gid||p.source_drive_id;if(!fid)throw E("error","Google Drive file ID is missing");const r=await raw("import_download",{conn_id:cid,file_id:fid});if(!r.ok){const j=await r.json().catch(()=>({}));throw E(j.code||"error",j.message||"Couldn't download this file from Google Drive")}p._blob=await r.blob();if(!p._blob.size)throw E("error","Google Drive returned an empty file");return p._blob}let r=await fetch(p.url);if([400,401,403].includes(r.status)&&window.LSB?.freshMediaURL){r=await fetch(await LSB.freshMediaURL(p))}if(!r.ok)throw E("error","Couldn't read the file from MIKA Cloud ("+r.status+")");return r.blob()};
+window.getBlob=async p=>{if(p.sp=="drive"){const cid=p.gconn||p.cid||p.drive_conn_id||"";const fid=p.aid||p.gid||p.source_drive_id;if(!fid)throw E("error","Google Drive file ID is missing");const r=await raw("import_download",{conn_id:cid,file_id:fid});if(!r.ok){const j=await r.json().catch(()=>({}));throw E(j.code||"error",j.message||"Couldn't download this file from Google Drive")}const blob=await r.blob();if(!blob.size)throw E("error","Google Drive returned an empty file");return blob}let r=await fetch(p.url);if([400,401,403].includes(r.status)&&window.LSB?.freshMediaURL){r=await fetch(await LSB.freshMediaURL(p))}if(!r.ok)throw E("error","Couldn't read the file from MIKA Cloud ("+r.status+")");return r.blob()};
 // URL yang bisa diputar <video>. Video di Supabase: signed URL biasa. Video yang hanya ada di Google Drive: URL stream bertanda tangan
 // dari Edge Function (mendukung Range, jadi bisa seek). Di-cache sampai mendekati kedaluwarsa (6 jam).
 const VS={};
@@ -404,7 +404,7 @@ async function galSync(manual){
  let n=0,bad=0,last="";
  for(const p of todo){
   try{if(manual)LProg.set({title:`Saving ${n+bad+1} of ${todo.length}`,sub:p.name||"",pct:(n+bad)/todo.length*100});
-   const b=await getBlob(p),r=await LDL.save(b,fname(p),{album:p.cat?"MIKA "+p.cat:"MIKA"});p._blob=null;
+   const b=await getBlob(p),r=await LDL.save(b,fname(p),{album:p.cat?"MIKA "+p.cat:"MIKA"});
    if(r.kind=="saved"){done.add(p.id);n++;if(n%10==0)galSave(done)}else bad++}
   catch(e){bad++;last=e.message||"error";if(e.code=="offline")break}}
  galSave(done);galBusy=false;
