@@ -154,8 +154,8 @@ async function ingest(f0,o={}){
   await saveRow(id,row);
   return id;
  }catch(e){
-  if(tid)try{await A.delete(tid)}catch(_){}
-  try{await A.delete(up.id)}catch(_){}
+  // A database error may arrive after commit; never delete uploaded originals here.
+  console.warn("Uploaded media retained for recovery",e);
   throw e}
 }
 
