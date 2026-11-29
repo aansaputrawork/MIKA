@@ -31,6 +31,9 @@ const pick = (l: any[], id?: string) => (id ? l.find((c) => c.id === id) : (l.fi
 async function tok(uid: string, id?: string) {
   const c = pick(await conns(uid), id);
   if (!c || c.status === "disconnected") throw new Err("not_connected");
+  return refreshToken(c);
+}
+async function refreshToken(c: any) {
   const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body: new URLSearchParams({ client_id: CID, client_secret: CSEC, refresh_token: await dec(c.refresh_token_enc), grant_type: "refresh_token" }) });
   const j = await r.json();
   if (!r.ok) { if (j.error === "invalid_grant") await admin.from("drive_connections").update({ status: "expired" }).eq("id", c.id); throw new Err("token_expired", 401); }
@@ -38,11 +41,17 @@ async function tok(uid: string, id?: string) {
 }
 const TC = new Map<string, { t: string; e: number }>();
 async function tokCached(uid: string, cid?: string) {
-  const k = cid || "d:" + uid, h = TC.get(k);
+  const c = pick(await conns(uid), cid || undefined);
+  if (!c || c.status !== "connected") throw new Err("not_connected");
+  const k = JSON.stringify([uid, c.id, c.updated_at]), h = TC.get(k);
   if (h && h.e > Date.now()) return h.t;
-  const { t } = await tok(uid, cid || undefined);
+  for (const [key, entry] of TC) if (entry.e <= Date.now()) TC.delete(key);
+  const { t } = await refreshToken(c);
   TC.set(k, { t, e: Date.now() + 40 * 60000 });
   return t;
+}
+function clearTokens(uid: string) {
+  for (const key of TC.keys()) if (JSON.parse(key)[0] === uid) TC.delete(key);
 }
 async function G(url: string, t: string, init: RequestInit = {}) {
   const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${t}` } });
@@ -73,6 +82,7 @@ async function callback(u: URL) {
   if (!old?.folder_id) { const f = await mkFolder(j.access_token, "MIKA Photos"); row.folder_id = f.id; row.folder_name = f.name; }
   if (old) row.id = old.id; else row.is_default = list.length === 0;   // akun pertama otomatis jadi default
   const { error } = old ? await admin.from("drive_connections").update(row).eq("id", old.id) : await admin.from("drive_connections").insert(row);
+  clearTokens(uid);
   return back(error ? "drive=error&reason=db" : "drive=connected");
 }
 
@@ -90,7 +100,7 @@ async function stream(req: Request, u: URL) {
   const get = async (t: string) => await G(`${FILES}/${fid}?alt=media`, t, range ? { headers: { Range: range } } : {});
   let r!: Response;
   try { r = await get(await tokCached(uid, cid)); }
-  catch (e) { if (e instanceof Err && e.code === "token_expired") { TC.delete(cid || "d:" + uid); r = await get(await tokCached(uid, cid)); } else throw e; }
+  catch (e) { if (e instanceof Err && e.code === "token_expired") { clearTokens(uid); r = await get(await tokCached(uid, cid)); } else throw e; }
   let ct = r.headers.get("content-type") || "";
   if ((!ct || /octet-stream/i.test(ct)) && VMIME.test(m)) ct = m;
   const h: Record<string, string> = { ...H, "Content-Type": ct || "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600" };
@@ -121,7 +131,9 @@ Deno.serve(async (req) => {
         const l = await conns(uid), c = pick(l, b.conn_id);
         if (c) {
           try { await fetch("https://oauth2.googleapis.com/revoke", { method: "POST", body: new URLSearchParams({ token: await dec(c.refresh_token_enc) }) }); } catch { /* best effort */ }
-          await admin.from("drive_connections").delete().eq("id", c.id); TC.delete(c.id);
+          const { error } = await admin.from("drive_connections").delete().eq("id", c.id).eq("user_id", uid);
+          clearTokens(uid);
+          if (error) throw new Err("db_error", 500);
           const rest = l.filter((x) => x.id !== c.id);
           if (c.is_default && rest.length) await admin.from("drive_connections").update({ is_default: true }).eq("id", rest[0].id);
         }
@@ -131,6 +143,7 @@ Deno.serve(async (req) => {
         const c = pick(await conns(uid), String(b.conn_id || "")); if (!c) throw new Err("not_connected");
         await admin.from("drive_connections").update({ is_default: false }).eq("user_id", uid);
         await admin.from("drive_connections").update({ is_default: true }).eq("id", c.id);
+        clearTokens(uid);
         return json({ ok: true });
       }
       case "list_folders": {
