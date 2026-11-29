@@ -107,6 +107,7 @@ async function put(n,id,d){
  const owner=uid;
  if(!owner||(await sb.auth.getSession()).data.session?.user.id!==owner)throw new Error("Account changed");
  const recoverable=n==="photos"&&!!META.get(d.aid)&&!!(cols.storage_path||cols.google_drive_file_id);
+ if(recoverable&&META.get(d.aid)?.sha256)data={...data,sha256:META.get(d.aid).sha256};
  const row={id,user_id:owner,data,...cols};
  if(recoverable){setOr([...orph().filter(x=>x.id!==id),row])}
  try{
@@ -205,6 +206,12 @@ const AS={
   if(!/^image\/|^video\//i.test(f.type||""))throw new Error("Unsupported media type");
   const checkOwner=async()=>{if(uid!==owner||(await sb.auth.getSession()).data.session?.user.id!==owner)throw new Error("Account changed during upload")};
   await checkOwner();
+  // Bound memory use: WebCrypto digest requires a complete buffer.
+  let sha256="";
+  if(!f._th&&f.size<=32*1024*1024&&globalThis.crypto?.subtle){
+   try{const digest=await crypto.subtle.digest("SHA-256",await f.arrayBuffer());sha256=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")}catch(e){console.warn("Media checksum unavailable",e)}
+  }
+  await checkOwner();
 
   const mode=(f._th||f._forceSupabase)?"supabase":(f._mode||window.LUMEN_MODE||"supabase"); // f._mode: dipakai backup otomatis/impor agar tidak bergantung pada pilihan global
 
@@ -212,7 +219,7 @@ const AS={
    
    const did=await LDrive.up(f,(p,l,t)=>onProgress&&onProgress(p,l,t));
    await checkOwner();
-   META.set(did,{prov:"drive",did,bs:"done",cid:LDrive.lastCid});
+   META.set(did,{prov:"drive",did,bs:"done",cid:LDrive.lastCid,sha256});
    return{id:did,url:"",sizeBytes:f.size};
   }
 
@@ -234,7 +241,7 @@ const AS={
   if(signError)console.warn("Uploaded file URL unavailable",signError);
 
   if(!f._th){
-   const m={prov:"supabase",bs:"none"};
+   const m={prov:"supabase",bs:"none",sha256};
    if(mode=="both"){
     try{
      m.did=await LDrive.up(f,(p,l,t)=>onProgress&&onProgress(50+p/2,l,t));
