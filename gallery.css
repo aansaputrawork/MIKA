@@ -64,14 +64,10 @@
 
 .pv-top{position:absolute;left:0;right:0;top:0;z-index:3;display:grid;grid-template-columns:minmax(44px,1fr) auto minmax(44px,1fr);align-items:center;gap:8px;
  padding:calc(8px + env(safe-area-inset-top,0px)) 26px 0;animation:pvtop .55s var(--e)}
-.pv-b,.pv-cat{color:#fff;background:rgba(255,255,255,.16);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:1.3px solid rgba(255,255,255,.4)}
 .pv-b{justify-self:start;width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
 .pv-t{min-width:0;max-width:100%;display:grid;justify-items:center;gap:1px;padding:4px 0;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.6),0 0 2px rgba(0,0,0,.35);pointer-events:none}
 .pv-t b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:600}
 .pv-t span{font-size:12px;opacity:.85;white-space:nowrap}
-.pv-cat{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px 14px;border-radius:99px;font-size:14px;font-weight:600}
-.pv-cat.pop{animation:catpop .45s var(--e)}
-@keyframes catpop{from{opacity:0;transform:translateY(-6px) scale(.94)}}
 
 .pv-bot{position:absolute;left:0;right:0;bottom:0;z-index:3;display:grid;justify-items:center;gap:6px;
  padding:0 0 20px;animation:pvbot .55s var(--e)}
@@ -90,12 +86,9 @@
 .pv-bar{display:flex;align-items:center;flex:none;margin-left:auto;padding:6px;border-radius:99px;
  background:var(--pg-bg,rgba(28,30,34,.58));-webkit-backdrop-filter:var(--pg-blur,blur(18px) saturate(1.5));backdrop-filter:var(--pg-blur,blur(18px) saturate(1.5));
  border:var(--pg-bw,1.3px) solid var(--pg-line,rgba(255,255,255,.5))}
-.pv-acts{display:flex;gap:2px;max-width:0;opacity:0;overflow:hidden;pointer-events:none;transition:max-width .5s var(--e),opacity .3s,margin .5s var(--e)}
-.pv.mx .pv-acts{max-width:230px;opacity:1;pointer-events:auto;margin-right:4px}
 .pv-bar button{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#fff;flex:none;transition:color .25s,background-color .25s,transform .35s var(--e)}
 .pv-bar button:active{background:rgba(255,255,255,.18)}
 .pv-bar svg{display:block}
-.pv-tg{background:rgba(255,255,255,.12)}
 .pv-bar button[data-f].on{color:#FF4B5C}
 .pv-bar button[data-f].on svg{filter:drop-shadow(0 0 8px rgba(205,9,33,.65))}
 
@@ -176,68 +169,6 @@
 .dalb-folder-card .glass{z-index:2}
 
 
-/* MIKA preview alignment v1 */
-/* Toggle mengikuti posisi tengah menu navigasi utama */
-.pv {
-  --pvb: 104px;
-}
-.pv.ms {
-  --pvb: 170px;
-}
-
-/* Tombol X dan nama foto diturunkan mengikuti jarak top bar utama */
-.pv-top {
-  padding-top: calc(12px + env(safe-area-inset-top, 0px));
-}
-
-/* Area foto menyesuaikan ruang baru dan tetap proporsional melalui fit() */
-.pv .sl {
-  padding-top: calc(66px + env(safe-area-inset-top, 0px));
-  padding-bottom: var(--pvb);
-}
-
-/* Toggle berada di tengah bawah seperti menu utama */
-.pv-bot {
-  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-}
-.pv-dock {
-  justify-content: center;
-}
-.pv-bar {
-  margin-left: 0;
-}
-
-/* Animasi buka-tutup menu lebih lembut */
-.pv-acts {
-  transform: translateX(10px) scale(.97);
-  transform-origin: right center;
-  transition:
-    max-width .55s var(--e),
-    opacity .4s var(--e),
-    margin .55s var(--e),
-    transform .55s var(--e);
-}
-.pv.mx .pv-acts {
-  transform: translateX(0) scale(1);
-}
-.pv-bar button {
-  transition:
-    color .3s ease,
-    background-color .3s ease,
-    transform .45s var(--e);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pv-acts,
-  .pv-bar button,
-  .pv-top,
-  .pv-bot {
-    transition-duration: .01ms !important;
-    animation-duration: .01ms !important;
-  }
-}
-
-
 /* MIKA calendar overview + precise preview spacing */
 .cm-overview{padding:2px 0 24px;color:var(--tx);font-family:var(--font)}
 .cm-overview h2{margin:0 0 8px;font-size:13px;line-height:1.35;font-weight:600;letter-spacing:0;color:var(--tx)}
@@ -254,12 +185,8 @@
 .pv-top{padding-top:calc(20px + env(safe-area-inset-top,0px))}
 .pv-bot{gap:16px;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 .pv-dock{position:relative;justify-content:center}
-.pv-cat{position:absolute;left:12px;max-width:calc(50% - 40px);font-size:12px;padding:7px 11px}
 .pv-bar{margin-left:0}
-.pv-acts{transform:none;transition:max-width .35s var(--e),opacity .25s,margin .35s var(--e)}
-.pv.mx .pv-acts{transform:none}
 .pv-bar button{transition:none}
-@media(prefers-reduced-motion:reduce){.pv-acts{transition:none!important}}
 
 
 /* MIKA calendar photo slider — roomy cards without decorative outlines */
@@ -282,10 +209,8 @@
 .pv-bot{left:0;right:0;max-width:100%;box-sizing:border-box;padding-left:0;padding-right:0;}
 .pv-dock{width:100%;min-width:0;padding-left:12px;padding-right:12px;}
 .pv-bar{max-width:100%;border:0!important;}
-@media(max-width:360px){.pv-bar button{width:38px;height:40px}.pv-dock{gap:4px}.pv-cat{max-width:calc(50% - 28px);}}
 
 /* Hilangkan garis kontur pada kontrol preview; bentuk tombol tetap dipertahankan. */
-.pv-b,.pv-cat,.pv-bar,.pv .pw .vpl,.pvi .chip{border:0!important;}
 
 /* Calendar photo slider: true edge-to-edge track, with no inset clipping frame. */
 .cm-month-section{
@@ -368,7 +293,6 @@
 }
 
 /* MIKA: kategori foto hanya ditampilkan pada panel Info, bukan di preview. */
-.pv .pv-cat{display:none!important}
 
 
 /* MIKA preview image fit: reserve separate safe zones for header and thumbnail/action dock. */
@@ -435,28 +359,32 @@
 .cm-month-track,.cal-search-results .cm-month-track{scrollbar-width:none!important;-ms-overflow-style:none!important}
 .cm-month-track::-webkit-scrollbar,.cal-search-results .cm-month-track::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;background:transparent!important}
 
-/* Full-bleed gradient behind the photo detail header, including iPhone safe area. */
-.pv-top{isolation:isolate;padding-top:calc(20px + env(safe-area-inset-top,0px));}
-.pv-top::before{content:"";position:absolute;z-index:-1;pointer-events:none;left:50%;right:auto;top:calc(-1 * env(safe-area-inset-top,0px));width:100vw;height:calc(100% + env(safe-area-inset-top,0px) + 30px);transform:translateX(-50%);background:linear-gradient(to bottom,rgba(0,0,0,.78) 0%,rgba(0,0,0,.48) 58%,rgba(0,0,0,0) 100%);}
-/* Keep album names stable while their cards are swiped or parallax-scrolled. */
-.card.al b{will-change:auto;transform:none!important;backface-visibility:visible;-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision;}
+/* Keep album labels readable while cards move. */
+.card.al b{will-change:auto;transform:none!important;backface-visibility:visible;-webkit-font-smoothing:antialiased}
+.card.al.album-removing{pointer-events:none;will-change:transform,opacity}
 
-/* Album removal transition: fade and gently shrink before the grid reflows. */
-.card.al.album-removing{pointer-events:none;will-change:transform,opacity;}
+/* Calendar content uses a 20px inset. The monthly track and its heading share a 26px inset. */
+.scr.calendar-screen{--page-inset:20px}
+.scr.calendar-screen>.cal-header{padding-top:26px}
+.scr.calendar-screen .cal-head-row h1{font-size:28px}
+.calendar-screen .cm,.calendar-screen .cm-overview,.calendar-screen .cal-search{margin-inline:0!important}
+.calendar-screen .cal-head-row .cal-back,.calendar-screen .cal-today{margin-inline:0!important}
+.calendar-screen .cm-month-section{width:calc(100% + 40px);margin-inline:-20px;max-width:none}
+.calendar-screen .cm-month-head,.calendar-screen .cm-month-track{padding-inline:26px}
 
-
-/* MIKA DETAIL PHOTO — header gradient full-bleed */
-.pv-top{isolation:isolate;overflow:visible;}
-.pv-top::before{
-  content:"";position:absolute;z-index:-1;pointer-events:none;
-  left:50%!important;right:auto!important;width:100vw!important;
-  top:calc(-1 * env(safe-area-inset-top,0px));
-  height:calc(100% + env(safe-area-inset-top,0px) + 30px);
-  transform:translateX(-50%)!important;
-  background:linear-gradient(to bottom,rgba(0,0,0,.82) 0%,rgba(0,0,0,.52) 58%,rgba(0,0,0,0) 100%);
-}
-/* Unified calendar and media viewer spacing. */
-.cm,.cm-overview{margin-inline:0!important}.cal-search{margin-inline:0!important}.cal-head-row .cal-back,.cal-today{margin-inline:0!important}.cm-month-section{width:calc(100% + 52px)!important;margin-inline:-26px!important;max-width:none!important}.cm-month-head,.cm-month-track{padding-inline:26px!important}
-.pv-top{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr);padding:calc(20px + env(safe-area-inset-top,0px)) 26px 0}.pv-top::before{display:none}.pv .pv-top .pv-cat{display:block!important;position:static;justify-self:end;max-width:100%;font-size:12px;font-weight:500;padding:7px 9px;background:rgba(0,0,0,.3);animation:none!important}.pv-cat:disabled{opacity:1}.pv-t span{max-width:100%;overflow:hidden;text-overflow:ellipsis}.pv-bot{padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));gap:16px}.pv-dock{justify-content:center}.pv-bar{margin-inline:auto}.pv{--pv-top-reserve:calc(76px + env(safe-area-inset-top,0px));--pv-bottom-reserve:calc(78px + env(safe-area-inset-bottom,0px))}.pv.ms{--pv-bottom-reserve:calc(154px + env(safe-area-inset-bottom,0px))}.pv-bg{inset:-15%;filter:blur(80px) saturate(1.2) brightness(.4);transition:opacity 450ms ease-in-out}.pv-bgw::after{background:linear-gradient(rgba(0,0,0,.65),transparent 35%,transparent 55%,rgba(0,0,0,.75));pointer-events:none}
-.pv:not(.zm) .pw img,.pv:not(.zm) .pw video{border-radius:20px!important}
+/* The viewer reserves the measured height of its controls before fitting media. */
+.pv .sl{padding-inline:26px}
+.pv-top{grid-template-columns:44px minmax(0,1fr);align-items:start;padding:calc(20px + env(safe-area-inset-top,0px)) 26px 0}
+.pv-b{color:#fff;background:rgba(255,255,255,.16);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+.pv-t{justify-items:start}
+.pv-t span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pv-bot{padding-bottom:calc(14px + env(safe-area-inset-bottom,0px));gap:16px}
+.pv-dock{justify-content:center}
+.pv-bar{margin-inline:auto;border:0!important}
+.pv-acts{display:flex;gap:2px}
+.pv-bg{inset:-15%;filter:blur(80px) saturate(1.2) brightness(.4);transition:opacity 450ms ease-in-out}
+.pv-bgw::after{background:linear-gradient(rgba(0,0,0,.75),transparent 38%,transparent 55%,rgba(0,0,0,.75))}
 .dalb-media,.cm-month-card{border-radius:20px!important}
+@media(prefers-reduced-motion:reduce){
+ .pv-top,.pv-bot,.pv-bg{animation:none;transition:none}
+}

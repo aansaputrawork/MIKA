@@ -276,7 +276,7 @@ function render0(){
   <div class=gp><div class=tt>Connected Services</div>${link("drive","Manage connected accounts")}</div><div class=gp><div class=tt>Account</div><div class=row><span class=pfl>${u.photo?`<img src="${u.photo}" alt="">`:`<i>${esc(nm[0].toUpperCase())}</i>`}<span class=pfm><span>Edit profile</span><span class=mu>Photo and name</span></span></span><button class=chip data-pfe>Edit</button></div><div class=row><span>Notifications</span><button class=chip data-pref=notif>${S.prefs.notif!==false?"On":"Off"}</button></div><div class=row><span class=pfl><span class=pfm><span>Photo categories</span><span class=mu>Default for uploads: ${esc(S.prefs.cat||"Auto")}</span></span></span><button class=chip data-pcat>Manage</button></div><div class=row><span>Plan</span><span class=mu>${esc((p=>({Gratis:"Free",Bisnis:"Business"}[p]||p||"Free"))(window.LQ&&LQ.plan))}</span></div><div class=row><span>Upload on Wi-Fi only</span><button class=chip data-pref=wifi>${S.prefs.wifi?"On":"Off"}</button></div><div class=row><span>Duplicate photos</span><button class=chip data-lf=dup>Check</button></div><div class=row style="border:0"><span class=pfm style="min-width:0;overflow-wrap:anywhere"><span>Sign out</span>${u.email?`<span class=mu>${esc(u.email)}</span>`:""}</span><button class=chip data-dr=logout>Sign out</button></div></div></div>`}
  const same=S._v===v,oldScreen=document.getElementById("scr");
  const driveDetail=v==="albdrive", routeHash=driveDetail?DriveAlbums.hash():v;
- const screenClass=`scr${same?" st0":""}${S.selOn?" sm":""}${["album","albsm","albdrive"].includes(v)?" album-detail-screen":""}`;
+ const screenClass=`scr${v==="col"?" calendar-screen":""}${same?" st0":""}${S.selOn?" sm":""}${["album","albsm","albdrive"].includes(v)?" album-detail-screen":""}`;
  const _n=`<div class="${screenClass}" id=scr>${S.demo&&v==="home"?'<div class=mu style="text-align:center;font-size:12px;padding-top:6px">Sample photos. Your own uploads replace them.</div>':""}${h}</div>${S.selOn?selBar():nav()}`;
  if(same&&S._n===_n&&S._routeHash===routeHash){window.DriveAlbums?.mount();return}
  const snapshot=el=>({t:el.scrollTop,h:[...el.querySelectorAll(".hs,.pills")].map(x=>x.scrollLeft)});
@@ -394,6 +394,9 @@ function bind(){
 }
 async function deleteAlbumWithAnimation(a,returnToAlbums=false){
  if(!a)return;
+ if(!(S.demo&&/^da\d/.test(a.id))){
+  try{await col("albums").doc(a.id).delete()}catch(_){toast("Couldn't delete");return}
+ }
  const target=[...document.querySelectorAll('.card.al[data-al]')].find(el=>el.dataset.al===a.id)
   ||(S.view==="album"&&S.album===a.id?document.querySelector('.hero.detail-edge'):null);
  if(target&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
@@ -403,7 +406,6 @@ async function deleteAlbumWithAnimation(a,returnToAlbums=false){
  S.albums=S.albums.filter(z=>z.id!==a.id);
  if(returnToAlbums)S.view="alb";
  render();
- if(!/^da\d/.test(a.id))try{await col("albums").doc(a.id).delete()}catch(e){toast("Couldn't delete")}
 }
 async function save(p,id,data,c){
  const memOnly=S.demo&&((c=="photos"&&/^(d\d+|x[a-z]\d|t\d)$/.test(id))||(c=="albums"&&/^da\d/.test(id)));

@@ -335,7 +335,7 @@ html.tt *,html.tt *::before,html.tt *::after{transition:background-color .5s var
 .nav{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
 .scr.album-detail-screen{padding:env(safe-area-inset-top,0px) 26px calc(100px + env(safe-area-inset-bottom,0px))!important}
 .scr.album-detail-screen>.top.detail-edge,.scr.album-detail-screen>.hero.detail-edge,.scr.album-detail-screen>.pills{margin-inline:0!important;max-width:none;min-width:0}
-.scr.album-detail-screen>.mas{margin-inline:-21px!important;max-width:none;width:auto}
+.scr.album-detail-screen>.mas{margin-inline:0!important;max-width:100%;width:auto}
 .scr .top.ht,.scr.album-detail-screen>.top.detail-edge,.dalb-page>.dalb-detail-top{position:relative;top:auto;isolation:isolate;background:transparent;z-index:2}
 .scr .top.ht::before,.scr.album-detail-screen>.top.detail-edge::before,.dalb-page>.dalb-detail-top::before{left:-26px!important;right:-26px!important;width:auto!important;max-width:none;transform:none!important;top:calc(-1 * env(safe-area-inset-top,0px));height:calc(100% + env(safe-area-inset-top,0px));background:linear-gradient(#000 0%,#000 55%,transparent 100%);pointer-events:none}
 .scr.album-detail-screen>.top.detail-edge:not(.sel) h1,.dalb-detail-top h1{visibility:hidden}
@@ -387,7 +387,7 @@ html.tt *,html.tt *::before,html.tt *::after{transition:background-color .5s var
 .scr.album-detail-screen{overflow-x:hidden;overscroll-behavior-x:none;min-width:0}
 .scr.album-detail-screen>[data-drive-detail]{min-width:0;width:100%}
 .scr.album-detail-screen [data-drive-subfolders]:empty{display:none}
-.scr.album-detail-screen [data-drive-detail]>.dalb-grid{margin-inline:-21px;width:auto;min-width:0;gap:8px;max-width:none}
+.scr.album-detail-screen [data-drive-detail]>.dalb-grid{margin-inline:0;width:auto;min-width:0;gap:8px;max-width:none}
 .scr.album-detail-screen .dalb-grid>.dalb-media{min-width:0;max-width:100%}
 .scr.album-detail-screen .dalb-grid>.dalb-media img{display:block;width:100%;max-width:100%;object-fit:cover}
 .scr.album-detail-screen .detail-info{min-width:0;overflow-wrap:anywhere}

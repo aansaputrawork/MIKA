@@ -17,8 +17,8 @@ const reduce=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 window.calUI=function(){
  const enter=S._v!=="col",tk=dkey(new Date()),y=S.year,mo=S.mon;
  if(enter)S.selDay=null;
- const by=new Map();
- S.photos.forEach(p=>{const d=D(p);if(isNaN(d)||d.getFullYear()!==y||d.getMonth()!==mo)return;const k=dkey(d);(by.get(k)||by.set(k,[]).get(k)).push(p)});
+ const by=new Map(),monthItems=[];
+ S.photos.forEach(p=>{const d=D(p);if(isNaN(d)||d.getFullYear()!==y||d.getMonth()!==mo)return;monthItems.push(p);const k=dkey(d);(by.get(k)||by.set(k,[]).get(k)).push(p)});
  const n=new Date(y,mo+1,0).getDate(),off=(new Date(y,mo,1).getDay()+6)%7;
  let t="";
  for(let d=1;d<=n;d++){
@@ -31,7 +31,6 @@ window.calUI=function(){
   }else t+=`<div class="dy em${k==tk?" td":""}" style="--i:${d}${first}"><span>${d}</span></div>`;
  }
  const wk=["M","T","W","T","F","S","S"].map(x=>`<span>${x}</span>`).join("");
- const monthItems=S.photos.filter(p=>{const d=D(p);return !isNaN(d)&&d.getFullYear()===y&&d.getMonth()===mo});
  const photoCount=monthItems.filter(p=>!isVid(p)).length,videoCount=monthItems.filter(isVid).length;
  const locations=[...new Set(monthItems.filter(hasLoc).map(placeOf).filter(Boolean))];
  const overview=`<section class=cm-overview><h2>Monthly Overview</h2><div class=cm-stats><div><span>Photos</span><b>${photoCount}</b></div><div><span>Videos</span><b>${videoCount}</b></div><div class=cm-locations><span>Locations</span><b>${locations.length?locations.map(esc).join(" · "):"—"}</b></div></div></section>`;
@@ -149,33 +148,27 @@ window.LViewer=function(id,list,srcEl,opts={}){
  const src=srcEl||document.querySelector(`.mi[data-id="${id}"] img,.mi[data-id="${id}"] video`);
  const slide=p=>`<div class=sl><div class=pw>${isVid(p)
   ?`<video preload="none" poster="${T(p)}" data-vt="${esc(p.id)}" playsinline></video><button class=vpl data-vp aria-label="Play video">${ico("play",30,"currentColor")}</button><input class=vsk type=range min=0 max=1000 value=0 step=1 aria-label="Seek">`
-  :`<img src="${T(p)}" loading="lazy" decoding="async" data-full="${p.url}" data-z draggable="false" alt="">`}</div></div>`;
+  :`<img ${T(p)?`src="${esc(T(p))}"`:""} loading="lazy" decoding="async" data-full="${esc(p.url||"")}" data-z draggable="false" alt="">`}</div></div>`;
  // thumbnail slider: video memakai poster (frame video) + tanda play
- const thumb=(p,k)=>`<button class="ft${k==i?" a":""}" data-k="${k}" aria-label="${isVid(p)?"Video":"Photo"} ${k+1}"><img src="${T(p)}"${isVid(p)?` data-vt="${esc(p.id)}"`:""} loading=lazy decoding="async" draggable="false" alt="">${isVid(p)?`<span class="fv ov">${ico("play",11,"currentColor")}</span>`:""}</button>`;
- const multi=list.length>1&&list.length<=200;
+ const thumb=(p,k)=>`<button class="ft${k==i?" a":""}" data-k="${k}" aria-label="${isVid(p)?"Video":"Photo"} ${k+1}"><img${T(p)?` src="${esc(T(p))}"`:""}${isVid(p)?` data-vt="${esc(p.id)}"`:""} loading=lazy decoding="async" draggable="false" alt="">${isVid(p)?`<span class="fv ov">${ico("play",11,"currentColor")}</span>`:""}</button>`;
+ const multi=list.length>1;
  const v=$(`<div class="view pv${multi?" ms":""}"><div class=pv-bgw></div>
-  <div class="pv-top pc"><button class=pv-b data-c aria-label="Close">${ico("x",22)}</button><div class=pv-t><b id=t></b><span id=m></span></div><button class=pv-cat id=pcat aria-label="Photo category"></button></div>
+  <div class="pv-top pc"><button class=pv-b data-c aria-label="Close">${ico("x",22)}</button><div class=pv-t><b id=t></b><span id=m></span></div></div>
   <div class=st>${list.map(slide).join("")}</div>
   <div class="pv-bot pc">${multi?`<div class=pv-fs id=fs>${list.map(thumb).join("")}</div>`:""}
-   <div class=pv-dock><div class=pv-bar><div class=pv-acts id=acts><button data-s aria-label="Share">${ico("sh",23)}</button><button data-f aria-label="Add to favorites" aria-pressed="false">${ico("heart",23)}</button><button data-i aria-label="Details">${ico("info",23)}</button><button data-d aria-label="Download">${ico("dl",23)}</button><button data-t aria-label="Delete" style="color:#ff6b6b">${ico("tr",23)}</button></div><button class=pv-tg data-tg aria-expanded="false" aria-label="Show actions">${ico("dots",24)}</button></div></div></div></div>`);
+   <div class=pv-dock><div class=pv-bar><div class=pv-acts id=acts><button data-s aria-label="Share">${ico("sh",23)}</button><button data-f aria-label="Add to favorites" aria-pressed="false">${ico("heart",23)}</button><button data-i aria-label="Details">${ico("info",23)}</button><button data-d aria-label="Download">${ico("dl",23)}</button><button data-t aria-label="Delete" style="color:#ff6b6b">${ico("tr",23)}</button></div></div></div></div></div>`);
  document.body.append(v);
  if(opts.readonly){["[data-s]","[data-f]","[data-t]"].forEach(q=>v.querySelector(q)?.remove())}
- const st=v.querySelector(".st"),sl=[...st.children],fs=v.querySelector("#fs"),bgw=v.querySelector(".pv-bgw"),pc=v.querySelector("#pcat");
+ const st=v.querySelector(".st"),sl=[...st.children],fs=v.querySelector("#fs"),bgw=v.querySelector(".pv-bgw");
  let z=1,tx=0,ty=0,d0=0,z0=1,sx=0,sy=0,dy=0,dx=0,md="",mv=0,ts=0,lt=0,raf=0,closing=0;
  const cur=()=>list[i];
 
- // menu aksi (share, favorit, detail, download, hapus) bisa dibuka/ditutup lewat tombol toggle; pilihan terakhir diingat
- const tg=v.querySelector("[data-tg]");
- const setMenu=(on,keep)=>{v.classList.toggle("mx",on);tg.setAttribute("aria-expanded",on?"true":"false");tg.setAttribute("aria-label",on?"Hide actions":"Show actions");
-  tg.innerHTML=ico(on?"cd":"dots",24);if(!keep&&!reduce()){const sv=tg.firstElementChild;if(sv)sv.animate([{transform:"rotate(-90deg) scale(.6)",opacity:0},{transform:"none",opacity:1}],{duration:400,easing:"cubic-bezier(.22,1,.36,1)"})}if(!keep){try{localStorage.setItem("pvMenu",on?"1":"0")}catch(e){}}};
- IC.cd=IC.cd||"M6 9l6 6 6-6";
- let m0=0;try{m0=localStorage.getItem("pvMenu")=="1"}catch(e){}
- setMenu(m0,true);
- tg.onclick=e=>{e.stopPropagation();setMenu(!v.classList.contains("mx"))};
-
  // frame preview TERKUNCI: tiap foto/video dihitung muat di dalam area yang sama (rasio dari p.w/p.h), jadi ukurannya tidak
  // melonjak saat thumbnail diganti foto penuh, saat video dimuat, atau saat menu dibuka/ditutup.
- const fit=()=>sl.forEach((s,k)=>{const pw=s.firstElementChild,el=pw.querySelector("img,video"),p=list[k],W=pw.clientWidth,H=pw.clientHeight;if(!el||!W||!H)return;
+ const fit=()=>{
+  v.style.setProperty("--pv-top-reserve",(v.querySelector(".pv-top").offsetHeight+12)+"px");
+  v.style.setProperty("--pv-bottom-reserve",(v.querySelector(".pv-bot").offsetHeight+12)+"px");
+  sl.forEach((s,k)=>{const pw=s.firstElementChild,el=pw.querySelector("img,video"),p=list[k],W=pw.clientWidth,H=pw.clientHeight;if(!el||!W||!H)return;
   // rasio asli file (kalau sudah termuat) > rasio dari data. Tanpa frame/kotak: foto ditampilkan apa adanya, hanya diskalakan muat di area.
   const nat=el.tagName=="IMG"?(el.naturalWidth&&el.naturalHeight?el.naturalWidth/el.naturalHeight:0):(el.videoWidth&&el.videoHeight?el.videoWidth/el.videoHeight:0);
   const ar=nat||(p.w&&p.h?p.w/p.h:0);if(!ar){el.style.width=el.style.height="";return}
@@ -183,23 +176,40 @@ window.LViewer=function(id,list,srcEl,opts={}){
   el.style.width=w+"px";el.style.height=h+"px";
   el.style.maxWidth="100%";el.style.maxHeight="100%";el.style.objectFit="contain";el.style.objectPosition="center";
   el.style.borderRadius=Math.round(Math.min(26,Math.min(w,h)*.12))+"px";   // sudut membulat 26px, mengecil proporsional untuk gambar sangat kecil
-  const sk=pw.querySelector(".vsk");if(sk){sk.style.width=Math.max(120,w-24)+"px";sk.style.left=((W-w)/2+12)+"px";sk.style.right="auto";sk.style.bottom=((H-h)/2+6)+"px"}});
+  const sk=pw.querySelector(".vsk");if(sk){sk.style.width=Math.max(0,w-24)+"px";sk.style.left=((W-w)/2+12)+"px";sk.style.right="auto";sk.style.bottom=((H-h)/2+6)+"px"}})};
  sl.forEach(s=>{const el=s.querySelector("img,video");if(!el)return;el.addEventListener(el.tagName=="IMG"?"load":"loadedmetadata",fit)});
+ const controls=new ResizeObserver(fit);
+ controls.observe(v.querySelector(".pv-top"));controls.observe(v.querySelector(".pv-bot"));
  addEventListener("resize",fit);
 
  // latar blur dari foto yang sedang tampil (crossfade)
- const setBg=p=>{const d=document.createElement("div");d.className="pv-bg";d.style.backgroundImage=`url("${T(p)}")`;bgw.append(d);
+ const setBg=p=>{if(!T(p))return;const d=document.createElement("div");d.className="pv-bg";d.style.backgroundImage=`url("${T(p)}")`;bgw.append(d);
   requestAnimationFrame(()=>requestAnimationFrame(()=>d.classList.add("in")));
   while(bgw.children.length>3)bgw.firstElementChild.remove();
   setTimeout(()=>{if(d===bgw.lastElementChild)[...bgw.children].slice(0,-1).forEach(x=>x.remove())},500)};
- pc.onclick=()=>{if(opts.readonly)return;const p=cur();sheet(CATS.slice(1).map(c=>`<button class=o data-x="${c}">${c}</button>`).join(""),async c=>{await save(null,p.id,{...p,cat:c},"photos");p.cat=c;info()})};
  const info=()=>{const p=cur();if(!p)return;
   v.querySelector("#t").textContent=p.name;
   v.querySelector("#m").textContent=D(p).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})+(list.length>1?`  ·  ${i+1} / ${list.length}`:"");
-  // pil kategori sesuai foto yang sedang tampil
-  if(pc.textContent!==(p.cat||"")){pc.textContent=p.cat||"";pc.classList.remove("pop");void pc.offsetWidth;pc.classList.add("pop")}
-  pc.textContent=p.cat||"Uncategorized";pc.disabled=!!opts.readonly;
   const fb=v.querySelector("[data-f]");if(fb){fb.classList.toggle("on",!!p.fav);fb.setAttribute("aria-pressed",p.fav?"true":"false");fb.setAttribute("aria-label",p.fav?"Remove from favorites":"Add to favorites");const sv=fb.querySelector("svg");if(sv)sv.setAttribute("fill",p.fav?"currentColor":"none")}};
+ const thumbObserver=opts.loadThumb?new IntersectionObserver(entries=>{
+  for(const entry of entries){
+   if(!entry.isIntersecting)continue;
+   const button=entry.target,index=+button.dataset.k;
+   thumbObserver.unobserve(button);
+   opts.loadThumb(list[index]).then(url=>{
+    if(closing||!url)return;
+    button.querySelector("img").src=url;
+    const photo=list[index];photo.th=url;
+    const media=sl[index].querySelector("video,img");
+    if(media.tagName==="VIDEO")media.poster=url;
+    else if(!media.dataset.done)media.src=url;
+    if(index===i)setBg(photo);
+   }).catch(()=>{});
+  }
+ },{root:fs,rootMargin:"0px 80px"}):null;
+ if(fs&&thumbObserver)for(const button of fs.children){
+  if(!list[+button.dataset.k].th)thumbObserver.observe(button);
+ }
  const mark=sm=>{if(!fs)return;fs.querySelectorAll(".ft.a").forEach(e=>e.classList.remove("a"));const a=fs.children[i];if(!a)return;a.classList.add("a");
   fs.scrollTo({left:a.offsetLeft-fs.clientWidth/2+a.offsetWidth/2,behavior:sm?"smooth":"auto"})};
  const fullPhotos=new Map();
@@ -278,7 +288,7 @@ window.LViewer=function(id,list,srcEl,opts={}){
    return fallbackPromise;
   };
   const load=async()=>{if(closing)return false;if(vd.getAttribute("src"))return true;if(loadingPromise)return loadingPromise;busy(true);loadingPromise=(async()=>{try{const url=await vidSrc(p);if(closing||!v.isConnected)return false;vd.src=url;vd.load();return true}catch(e){if(!closing){console.warn("MIKA video stream URL failed",{id:p.id,source:p.sp,error:e});await viaBlob()}return false}finally{loadingPromise=null;busy(false)}})();return loadingPromise};
-  const toggle=async()=>{if(!vd.paused&&!vd.ended)return vd.pause();if(!(await load())||closing||k!==i)return;busy(true);vd.play().catch(e=>{if(e&&e.name==="NotAllowedError"){busy(false);vd.controls=true;toast("Tap the video play control to start.")}else viaBlob()})};
+  const toggle=async()=>{if(!vd.paused&&!vd.ended)return vd.pause();if(closing||k!==i)return;if(!vd.getAttribute("src")&&(!(await load())||closing||k!==i))return;busy(true);vd.play().catch(e=>{if(e&&e.name==="NotAllowedError"){busy(false);vd.controls=true;toast("Tap the video play control to start.")}else viaBlob()})};
   // Resolve protected video URLs before the user taps Play, preserving iOS user activation.
   const prepare=()=>{if(!vd.getAttribute("src")&&!fallbackPromise)load().then(()=>busy(false)).catch(()=>busy(false))};
   if(k===i)prepare();
@@ -303,7 +313,7 @@ window.LViewer=function(id,list,srcEl,opts={}){
   return r.width<8||r.bottom<0||r.top>innerHeight||r.right<0||r.left>innerWidth?null:el};
  const rel=(a,b)=>({x:a.left+a.width/2-(b.left+b.width/2),y:a.top+a.height/2-(b.top+b.height/2),s:a.width/b.width});
  const closeP=(instant=false)=>{
-  if(closing)return;closing=1;removeEventListener("keydown",kd);removeEventListener("resize",fit);pauseAll();
+  if(closing)return;closing=1;controls.disconnect();thumbObserver?.disconnect();removeEventListener("keydown",kd);removeEventListener("resize",fit);pauseAll();
   const im=sl[i]&&sl[i].querySelector("img,video"),tg=home(cur()),from=im&&im.getBoundingClientRect();
   const lit=document.querySelector(".dy.on");let cleaned=0;const fin=()=>{if(cleaned)return;cleaned=1;fallbackVideoUrls.forEach(u=>{try{URL.revokeObjectURL(u)}catch(_){}});fullPhotos.forEach(url=>URL.revokeObjectURL(url));fullPhotos.clear();if(v.isConnected)v.remove();if(lit)lit.classList.remove("on");S.selDay=null;if(typeof opts.onClose==="function")try{opts.onClose()}catch(_){}};
   if(instant===true){fin();return}
@@ -362,7 +372,7 @@ window.LViewer=function(id,list,srcEl,opts={}){
    ${row("Date",D(p).toLocaleString(undefined,{dateStyle:"long",timeStyle:"short"}))}
    ${p.w?row("Dimensions",p.w+" × "+p.h):""}
    ${row("Size",mb(p.size))}
-   ${row("Category",esc(p.cat||"—"))}
+   ${row("Category",opts.readonly?esc(p.cat||"—"):`<button class=chip data-category>${esc(p.cat||"Uncategorized")}</button>`)}
    ${hasLoc(p)?`<div class=row data-map style="cursor:pointer"><span class=mu>Location</span><span class=v>${esc(placeOf(p))} ›</span></div>`:row("Location","No location available")}
    ${al?row("Albums",al):""}
    ${stg?row("Storage",esc(stg)):""}
@@ -370,6 +380,12 @@ window.LViewer=function(id,list,srcEl,opts={}){
   document.body.append(s);
   s.onclick=e=>{if(e.target==s)return closeS(s);
    if(e.target.closest("[data-alb]")){closeS(s);albumPick();return}
+   if(e.target.closest("[data-category]")){
+    closeS(s);
+    sheet(CATS.slice(1).map(c=>`<button class=o data-x="${esc(c)}">${esc(c)}</button>`).join(""),async category=>{
+     await save(null,p.id,{...p,cat:category},"photos");p.cat=category;
+    });return;
+   }
    if(e.target.closest("[data-rn]")){closeS(s);ask("Rename photo",p.name,async n=>{p.name=n;info();await save(null,p.id,{...p},"photos")});return}
    if(e.target.closest("[data-map]")){closeS(s);pauseAll();S.mv={lat:p.lat,lng:p.lng,z:15};closeP();S.view="map";render()}}};
  v.querySelectorAll("[data-i]").forEach(b=>b.onclick=detail);

@@ -250,7 +250,7 @@
  function preview(conn, id, mediaId, source) {
   const list = media(conn, page(conn, id));
   if (!window.LViewer || !list.some(p => p.id === mediaId)) return;
-  LViewer(mediaId, list, source.querySelector("img"), {readonly: true});
+  LViewer(mediaId, list, source.querySelector("img"), {readonly: true, loadThumb: item => thumb(conn, item.aid)});
  }
 
  function create(conn, id) {
