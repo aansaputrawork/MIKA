@@ -128,8 +128,9 @@ const DB={doc:()=>({collection:coll}),collection:coll};
 
 const BIG=6291456;
 
-const tusUp=(key,f,onProgress)=>new Promise(async res=>{
- const s=(await sb.auth.getSession()).data.session;
+const tusUp=(key,f,onProgress)=>new Promise(res=>{
+ sb.auth.getSession().then(({data:{session:s}})=>{
+ if(!s||!key.startsWith(s.user.id+"/"))throw new Error("Invalid upload owner");
  const u=new tus.Upload(f,{
   endpoint:C.SUPABASE_URL+"/storage/v1/upload/resumable",
   retryDelays:[0,2000,5000,10000,20000],
@@ -137,6 +138,7 @@ const tusUp=(key,f,onProgress)=>new Promise(async res=>{
   uploadDataDuringCreation:true,
   removeFingerprintOnSuccess:true,
   chunkSize:BIG,
+  fingerprint:async()=>JSON.stringify(["mika-tus-v2",s.user.id,key,f.name,f.type,f.size,f.lastModified]),
   metadata:{
    bucketName:"photos",
    objectName:key,
@@ -150,14 +152,17 @@ const tusUp=(key,f,onProgress)=>new Promise(async res=>{
   onSuccess:()=>res({error:null})
  });
  u.findPreviousUploads().then(p=>{
-  if(p.length)u.resumeFromPreviousUpload(p[0]);
+  const match=p.find(x=>x.metadata?.objectName===key&&x.metadata?.bucketName==="photos"&&x.size===f.size);
+  if(match)u.resumeFromPreviousUpload(match);
   u.start();
+ }).catch(e=>res({error:e}));
  }).catch(e=>res({error:e}));
 });
 
 const xhrUp=(key,f,onProgress)=>new Promise(resolve=>{
  const s=sb.auth.getSession();
  s.then(({data:{session}})=>{
+  if(!session||!key.startsWith(session.user.id+"/"))throw new Error("Invalid upload owner");
   const x=new XMLHttpRequest();
   const path=key.split("/").map(encodeURIComponent).join("/");
   x.open("POST",C.SUPABASE_URL+"/storage/v1/object/photos/"+path);
@@ -181,6 +186,9 @@ const xhrUp=(key,f,onProgress)=>new Promise(resolve=>{
    }
   };
   x.onerror=()=>resolve({error:off()});
+  x.onabort=()=>resolve({error:new Error("Upload cancelled")});
+  x.ontimeout=()=>resolve({error:new Error("Upload timed out")});
+  x.timeout=30*60*1000;
   x.send(f);
  }).catch(e=>resolve({error:e}));
 });
