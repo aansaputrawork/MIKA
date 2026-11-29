@@ -104,20 +104,22 @@ async function put(n,id,d){
   }
  }
 
- const{data:u,error:e1}=await sb.from(n)
-  .update({data,...cols})
-  .eq("id",id)
-  .eq("user_id",uid)
-  .select("id");
-
- if(e1)throw e1;
-
- if(!u.length){
-  const row={id,user_id:uid,data,...cols};
-  const{error}=await sb.from(n).insert(row);
-  if(error)throw error;
+ const owner=uid;
+ if(!owner||(await sb.auth.getSession()).data.session?.user.id!==owner)throw new Error("Account changed");
+ const recoverable=n==="photos"&&!!META.get(d.aid)&&!!(cols.storage_path||cols.google_drive_file_id);
+ const row={id,user_id:owner,data,...cols};
+ if(recoverable){setOr([...orph().filter(x=>x.id!==id),row])}
+ try{
+  const{data:u,error:e1}=await sb.from(n).update({data,...cols}).eq("id",id).eq("user_id",owner).select("id");
+  if(e1)throw e1;
+  if(uid!==owner)throw new Error("Account changed");
+  if(!u.length){const{error}=await sb.from(n).insert(row);if(error)throw error}
+  if(uid!==owner)throw new Error("Account changed");
+  if(recoverable)setOr(orph().filter(x=>x.id!==id));
+ }catch(e){
+  if(recoverable){const err=new Error("File uploaded; metadata pending recovery");err.code="metadata_pending";err.cause=e;throw err}
+  throw e;
  }
-
  if(d.aid)META.delete(d.aid);
  rl(n);
 }
