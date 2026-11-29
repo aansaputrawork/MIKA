@@ -51,8 +51,9 @@ async function sign(rows,raw){
   if(entry&&entry.expires>now+300000)M[path]=entry.url;
   else missing.push(path);
  }
- if(missing.length){
-  const {data,error}=await sb.storage.from("photos").createSignedUrls(missing,86400);
+ for(let start=0;start<missing.length;start+=200){
+  if(uid!==owner)throw new Error("Account changed");
+  const {data,error}=await sb.storage.from("photos").createSignedUrls(missing.slice(start,start+200),86400);
   if(error)throw error;
   (data||[]).forEach(x=>{
    if(x.signedUrl){M[x.path]=x.signedUrl;if(uid===owner&&signedOwner===owner)signedCache.set(x.path,{url:x.signedUrl,expires:now+86400000})}
@@ -76,8 +77,19 @@ async function sign(rows,raw){
 
 async function load(n){
  const owner=uid;if(!owner)throw new Error("Authentication required");
- const{data,error}=await sb.from(n).select("*").eq("user_id",owner);
- if(error)throw error;
+ const data=[];
+ let cursor;
+ for(;;){
+  let query=sb.from(n).select("*").eq("user_id",owner).order("id").limit(500);
+  if(cursor!==undefined)query=query.gt("id",cursor);
+  const {data:page,error}=await query;
+  if(error)throw error;
+  if(uid!==owner)throw new Error("Account changed");
+  if(!page.length)break;
+  data.push(...page);
+  cursor=page.at(-1).id;
+  if(page.length<500)break;
+ }
  const rows=data.map(r=>({
   id:r.id,
   doc:n=="photos"?{...r.data}:r.data

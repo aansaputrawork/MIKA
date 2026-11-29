@@ -6,7 +6,7 @@ const admin = createClient(E("SUPABASE_URL"), E("SUPABASE_SERVICE_ROLE_KEY"));
 const APP = E("APP_URL"), CID = E("GOOGLE_CLIENT_ID"), CSEC = E("GOOGLE_CLIENT_SECRET");
 const REDIRECT = `${E("SUPABASE_URL")}/functions/v1/drive/callback`;
 const SCOPE = "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email";
-const H = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, range", "Access-Control-Allow-Methods": "POST, GET, HEAD, OPTIONS", "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges", Vary: "Origin" };
+const H = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, range", "Access-Control-Allow-Methods": "POST, GET, HEAD, OPTIONS", "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges", Vary: "Origin" };
 class Err extends Error { constructor(public code: string, public status = 400, msg?: string) { super(msg || code); } }
 const json = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, "Content-Type": "application/json" } });
 
@@ -296,7 +296,8 @@ Deno.serve(async (req) => {
       default: throw new Err("bad_request");
     }
   } catch (e) {
-    const x = e instanceof Err ? e : new Err("error", 500, String(e));
+    const x = e instanceof Err ? e : new Err("error", 500, "Google Drive request failed");
+    if (!(e instanceof Err)) console.error(e);
     return json({ code: x.code, message: x.message }, x.status);
   }
 });

@@ -4,8 +4,17 @@ const FN=(C.FUNCTIONS_URL||C.SUPABASE_URL+"/functions/v1").replace(/\/drive\/?$/
 const MSG={offline:"You're offline. Check your connection and try again.",not_connected:"Google Drive isn't connected. Connect it in Profile → Google Drive.",token_expired:"Your Google Drive session has expired. Reconnect it in Profile.",quota:"Your Google Drive is full. Free up some space and try again.",folder_missing:"The destination folder wasn't found. Choose another folder in Profile.",upload_failed:"Upload to Google Drive failed.",no_thumb:"No preview available.",unauthorized:"Your session has expired. Please sign in again.",cloud_quota:"MIKA Cloud storage quota reached.",too_large:"The file exceeds your plan's file size limit.",not_media:"The selected item is not a photo or video.",error:"Something went wrong."};
 const E=(c,m)=>Object.assign(new Error(m&&m!==c?m:(MSG[c]||c)),{code:c});
 const D=window.LDrive={st:null,busy:false,uf:0,ff:[],lastErr:"",lastCid:""};
-const hdr=async()=>{const{data:{session}}=await sb.auth.getSession();return{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token,apikey:C.SUPABASE_ANON_KEY}};
-async function raw(action,body={}){if(!navigator.onLine)throw E("offline");try{return await fetch(FN,{method:"POST",headers:await hdr(),body:JSON.stringify({action,...body})})}catch(e){console.error("[MIKA Drive] Request failed:",{action,url:FN,error:e,message:e&&e.message,stack:e&&e.stack});throw E("offline")}}
+const hdr=async()=>{
+ const {data,error}=await sb.auth.getSession();
+ if(error||!data?.session)throw E("unauthorized");
+ return {"Content-Type":"application/json",Authorization:"Bearer "+data.session.access_token,apikey:C.SUPABASE_ANON_KEY};
+};
+async function raw(action,body={}){
+ if(!navigator.onLine)throw E("offline");
+ const headers=await hdr();
+ try{return await fetch(FN,{method:"POST",headers,body:JSON.stringify({action,...body})})}
+ catch(e){throw E("offline")}
+}
 async function call(action,body){const r=await raw(action,body),j=await r.json().catch(()=>({}));if(!r.ok)throw E(j.code||"error",j.message);return j}
 
 D.up=async (f,onProgress)=>{
@@ -29,7 +38,7 @@ D.up=async (f,onProgress)=>{
 
   x.onload=()=>{
    if(x.status>=200&&x.status<300){
-    try{resolve(JSON.parse(x.responseText).id)}
+    try{const id=JSON.parse(x.responseText).id;if(!id)throw E("upload_failed");resolve(id)}
     catch(e){reject(E("upload_failed"))}
    }else{
     const t=x.responseText||"";
@@ -37,6 +46,8 @@ D.up=async (f,onProgress)=>{
    }
   };
 
+  x.timeout=30*60*1000;
+  x.ontimeout=()=>reject(E("upload_failed","Google Drive upload timed out."));
   x.onerror=()=>reject(E("offline"));
   x.onabort=()=>reject(E("upload_failed"));
   x.send(f);
@@ -72,16 +83,52 @@ window.storagePicker=()=>{const d=dflt(),o=ok(),a=o&&d&&d.auto_backup,L=live();
 window.lMode=s=>{const m=(s.querySelector("#sm")||{}).value||"supabase";D.ff.length=0;D.uf=0;if(m!="supabase"&&!ok()){toast(MSG[drives().some(x=>x.status=="expired")?"token_expired":"not_connected"]);return null}window.LUMEN_DRIVE=(s.querySelector("#dc")||{}).value||"";return m};
 window.lSuffix=()=>(D.ff.length?" · failed: "+D.ff.length:"")+(D.uf?" · Drive backup failed: "+D.uf:"");
 window.lAct=()=>{if(D.ff.length){const l=D.ff.splice(0);D.uf=0;return{l:"Retry",f:()=>upload(l)}}if(D.uf){D.uf=0;return{l:"Retry",f:()=>backup(S.photos.filter(p=>p.bs=="failed"))}}};
-async function backup(l,o={}){if(D.busy||!l.length)return;D.busy=true;let n=0,bad=0,last;const N=l.length;
+const pendingBackups=new Map();
+async function backup(l,o={}){
+ if(D.busy||!l.length||!D.uid)return;
+ const owner=D.uid,conn=dflt()?.id||"";
+ D.busy=true;
+ let n=0,bad=0,last;
+ const N=l.length;
  if(!o.silent)LProg.start("Backing up to Google Drive",`0 of ${N}`);
- for(const p of l){const k=n+bad,at=(f=0)=>k/N*100+f/N*100;
-  try{if(!o.silent)LProg.set({sub:`${k+1} of ${N} · ${p.name||"photo"}`,pct:at()});AB.msg=`Backing up to Drive ${k+1}/${N}…`;R2();
-   const b=await getBlob(p),f=new File([b],p.name||"photo",{type:p.type||b.type});f._conn="";
-   const did=await D.up(f,pc=>{if(!o.silent)LProg.set({pct:at(.25+.75*pc/100)})}),{error}=await sb.from("photos").update({backup_drive_file_id:did,backup_status:"done",drive_conn_id:D.lastCid||null}).eq("id",p.id);if(error)throw error;n++}
-  catch(e){bad++;last=e;await sb.from("photos").update({backup_status:"failed"}).eq("id",p.id);if(["token_expired","not_connected","quota","offline","folder_missing"].includes(e.code))break}}
- D.busy=false;await LSB.reload("photos");D.refresh();AB.msg=bad?`${n} backed up to Drive, ${bad} failed`:`${n} backed up to Drive`;R2();
- if(!o.silent)bad?LProg.fail(`${n} backed up, ${bad} failed`,last&&last.message):LProg.done(`${n} photo${n==1?"":"s"} backed up to Google Drive`);
- else if(n||bad)toast(bad?`${n} backed up, ${bad} failed: ${last.message}`:`${n} photo${n==1?"":"s"} backed up to Google Drive`)}
+ try{
+  for(const p of l){
+   const k=n+bad,at=(f=0)=>k/N*100+f/N*100;
+   const key=JSON.stringify([owner,p.id]);
+   try{
+    if((await sb.auth.getSession()).data.session?.user.id!==owner)throw E("unauthorized");
+    if(!o.silent)LProg.set({sub:`${k+1} of ${N} · ${p.name||"photo"}`,pct:at()});
+    AB.msg=`Backing up to Drive ${k+1}/${N}…`;R2();
+    let receipt=pendingBackups.get(key);
+    if(!receipt){
+     const blob=await getBlob(p),file=new File([blob],p.name||"photo",{type:p.type||blob.type});
+     file._conn=conn;
+     const id=await D.up(file,pc=>{if(!o.silent)LProg.set({pct:at(.25+.75*pc/100)})});
+     receipt={id,conn:D.lastCid||null};
+     pendingBackups.set(key,receipt);
+    }
+    const {data,error}=await sb.from("photos").update({backup_drive_file_id:receipt.id,backup_status:"done",drive_conn_id:receipt.conn})
+      .eq("user_id",owner).eq("id",p.id).is("backup_drive_file_id",null).select("id");
+    if(error)throw error;
+    pendingBackups.delete(key);
+    if(data.length)n++;
+   }catch(e){
+    bad++;last=e;
+    if(!pendingBackups.has(key)&&e.code!=="unauthorized"){
+     try{await sb.from("photos").update({backup_status:"failed"}).eq("user_id",owner).eq("id",p.id).is("backup_drive_file_id",null)}catch(_){}
+    }
+    if(["unauthorized","token_expired","not_connected","quota","offline","folder_missing"].includes(e.code))break;
+   }
+  }
+ }finally{
+  D.busy=false;
+  await LSB.reload("photos").catch(()=>{});
+  D.refresh();
+ }
+ AB.msg=bad?`${n} backed up to Drive, ${bad} failed`:`${n} backed up to Drive`;R2();
+ if(!o.silent)bad?LProg.fail(`${n} backed up, ${bad} failed`,last?.message):LProg.done(`${n} photo${n==1?"":"s"} backed up to Google Drive`);
+ else if(n||bad)toast(bad?`${n} backed up, ${bad} failed: ${last.message}`:`${n} photo${n==1?"":"s"} backed up to Google Drive`);
+}
 const furl=d=>"https://drive.google.com/drive/folders/"+d.folder_id;
 function manualBackup(){
  const items=S.photos.filter(p=>p.sp=="supabase"&&p.bs!="done");
@@ -338,7 +385,7 @@ D.catAll=async cid=>{
 // (1) Cloud → Drive: bila "Auto backup" Drive default aktif, semua file MIKA Cloud yang belum tercadangkan dikirim ke Drive di latar depan.
 // (2) HP → MIKA: pantau satu folder (File System Access API, Chrome/Edge desktop) dan terima foto yang dibagikan dari galeri (Share Target PWA).
 // Peramban TIDAK mengizinkan pemindaian galeri di latar belakang saat aplikasi tertutup; semua berjalan saat MIKA terbuka.
-const AB=D.ab={q:[],run:false,n:0,bad:0,msg:"",perm:"",skip:new Set(),tried:new Set(),cap:false};
+const AB=D.ab={q:[],run:false,n:0,bad:0,msg:"",perm:"",skip:new Set(),tried:new Map(),cap:false};
 const CK=()=>"mika_ab_"+(D.uid||""),DEF={dev:false,wifi:true,dest:"both",since:0,dirName:"",gal:false};
 const cfg=()=>{try{return{...DEF,...JSON.parse(localStorage.getItem(CK())||"{}")}}catch(e){return{...DEF}}};
 const setCfg=p=>{try{localStorage.setItem(CK(),JSON.stringify({...cfg(),...p}))}catch(e){}};
@@ -391,7 +438,12 @@ async function scanFolder(ask){const c=cfg();if(!c.dev||!window.showDirectoryPic
  for(const e of ents){try{const f=await e.getFile();if(!c.since||f.lastModified>c.since)fs.push(f)}catch(_){}}
  const n=enqueue(fs);if(n&&!AB.run)AB.msg=`Found ${n} new file${n==1?"":"s"}`}
 function cloudSync(){const d=dflt();if(!d||d.status!="connected"||!d.auto_backup||D.busy||AB.run||!netOK())return;
- const l=LSB.docs("photos").filter(p=>p.sp=="supabase"&&p.bs!="done"&&p.url&&!AB.tried.has(p.id));if(!l.length)return;l.forEach(p=>AB.tried.add(p.id));return backup(l,{silent:true})}
+ const now=Date.now();
+ for(const [id,time] of AB.tried)if(now-time>=300000)AB.tried.delete(id);
+ const l=LSB.docs("photos").filter(p=>p.sp==="supabase"&&p.bs!=="done"&&p.url&&!AB.tried.has(p.id));
+ if(!l.length)return;
+ l.forEach(p=>AB.tried.set(p.id,now));
+ return backup(l,{silent:true})}
 // ---- Simpan semua foto MIKA ke galeri HP (aplikasi native + plugin Media). Satu album per kategori: "MIKA Portraits", "MIKA Nature", ... ----
 const GK=()=>"mika_gal_"+(D.uid||""),galDone=()=>{try{return new Set(JSON.parse(localStorage.getItem(GK())||"[]"))}catch(e){return new Set()}},galSave=x=>{try{localStorage.setItem(GK(),JSON.stringify([...x]))}catch(e){}};
 let galBusy=false;
