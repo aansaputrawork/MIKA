@@ -4,13 +4,15 @@
 if(!C.SUPABASE_URL||!C.SUPABASE_ANON_KEY){window.claude=null;return}
 const sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"pkce"}});
 window.sb=sb;let uid,SP;const R={},L={},TM={},RT=new Set(),META=new Map();
-const OR="lumen_orphans",orph=()=>{try{return JSON.parse(localStorage.getItem(OR)||"[]")}catch(e){return[]}},setOr=a=>{try{localStorage.setItem(OR,JSON.stringify(a))}catch(e){}};
+const OR="lumen_orphans",orph=()=>{try{if(!uid)return [];const a=JSON.parse(localStorage.getItem(OR)||"[]");return Array.isArray(a)?a.filter(r=>r.user_id===uid):[]}catch(e){return[]}},setOr=a=>{if(!uid)return;const old=JSON.parse(localStorage.getItem(OR)||"[]");if(!Array.isArray(old))throw new Error("Invalid recovery queue");localStorage.setItem(OR,JSON.stringify([...old.filter(r=>r.user_id!==uid),...a.filter(r=>r.user_id===uid)]))};
 const login=()=>LumenLogin.show(sb); // UI ada di login.js; autentikasi tetap Supabase (signInWithPassword/signUp)
 const ses=()=>SP||(SP=sb.auth.getSession().then(async r=>{const s=r.data.session||await login();uid=s.user.id;return s}));
 
 sb.auth.onAuthStateChange(ev=>{
   if(ev=="SIGNED_OUT"&&uid){
-    signedCache.clear();
+    signedCache.clear();META.clear();SP=null;uid=null;
+    Object.keys(R).forEach(k=>delete R[k]);
+    Object.values(TM).forEach(clearTimeout);
     location.replace(location.pathname+location.search+"#home");
   }
 });
@@ -54,13 +56,16 @@ async function sign(rows,raw){
 }
 
 async function load(n){
- const{data,error}=await sb.from(n).select("*");
+ const owner=uid;if(!owner)throw new Error("Authentication required");
+ const{data,error}=await sb.from(n).select("*").eq("user_id",owner);
  if(error)throw error;
  const rows=data.map(r=>({
   id:r.id,
   doc:n=="photos"?{...r.data}:r.data
  }));
+ if(uid!==owner)throw new Error("Account changed");
  if(n=="photos")await sign(rows,data);
+ if(uid!==owner)throw new Error("Account changed");
  R[n]=rows;
  (L[n]||[]).forEach(f=>f(rows));
  return rows;
@@ -239,6 +244,6 @@ const AS={
 const DL={save:async({filename,data,album})=>window.LDL?LDL.save(data,filename,{album}):(()=>{const a=document.createElement("a"),u=URL.createObjectURL(data);a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);return{kind:"saved",msg:"Saved to Downloads"}})()}; // jalur sebenarnya ada di download.js
 window.claude={use:async n=>{const s=await ses();if(n=="user")return{id:async()=>s.user.id,me:async()=>({name:s.user.user_metadata?.name||"",email:s.user.email})};return{db:DB,assets:AS,downloads:DL}[n]||null}};
 window.LSB={reload:n=>load(n),loaded:n=>!!R[n],docs:n=>(R[n]||[]).map(r=>({...r.doc,id:r.id})),meta:(k,v)=>META.set(k,v),orphans:()=>orph().length,
- async retryOrphans(){const a=orph(),keep=[];for(const r of a){const{error}=await sb.from("photos").insert(r);if(error&&error.code!="23505")keep.push(r)}setOr(keep);await load("photos");return a.length-keep.length},
+ async retryOrphans(){const owner=uid;if(!owner)throw new Error("Authentication required");const a=orph(),keep=[];for(const r of a){if(uid!==owner)throw new Error("Account changed");const{error}=await sb.from("photos").insert(r);if(error){if(error.code!=="23505"){keep.push(r);continue}const {data, error:check}=await sb.from("photos").select("id,storage_path,google_drive_file_id").eq("user_id",owner).eq("id",r.id).maybeSingle();if(check||!data||data.storage_path!== (r.storage_path||null)||data.google_drive_file_id!==(r.google_drive_file_id||null))keep.push(r)}}if(uid!==owner)throw new Error("Account changed");setOr(keep);await load("photos");return a.length-keep.length},
  async logout(){await sb.auth.signOut();location.reload()}};
 })();
