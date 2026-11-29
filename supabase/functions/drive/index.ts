@@ -221,10 +221,13 @@ Deno.serve(async (req) => {
         const parent = String(b.parent_id || "root");
         if (parent !== "root" && !FID.test(parent)) throw new Err("bad_request");
         const safe = parent.replace(/\\\\/g, "\\\\\\\\").replace(/'/g, "\\\\'");
-        const q = "'" + safe + "' in parents and trashed=false and (mimeType='application/vnd.google-apps.folder' or mimeType contains 'image/' or mimeType contains 'video/')";
+        const flatFolders = parent === "root" && b.flat_folders === true;
+        const q = flatFolders
+          ? "trashed=false and mimeType='application/vnd.google-apps.folder'"
+          : "'" + safe + "' in parents and trashed=false and (mimeType='application/vnd.google-apps.folder' or mimeType contains 'image/' or mimeType contains 'video/')";
         const params = new URLSearchParams({
-          q, pageSize: "100", orderBy: "folder,name",
-          supportsAllDrives: "true", includeItemsFromAllDrives: "true", corpora: "allDrives",
+          q, pageSize: "100", orderBy: flatFolders ? "name" : "folder,name",
+          supportsAllDrives: "true", includeItemsFromAllDrives: "true", corpora: flatFolders ? "user" : "allDrives",
           fields: "nextPageToken,files(id,name,mimeType,thumbnailLink,webViewLink,createdTime,imageMediaMetadata(width,height,location(latitude,longitude)),videoMediaMetadata(width,height,durationMillis),size,parents)"
         });
         if (b.page_token) params.set("pageToken", String(b.page_token));

@@ -36,7 +36,7 @@
   // Defer the network call until the loading state has been set.
   p.loading = Promise.resolve().then(async () => {
    try {
-    const result = await D.listAlbum(conn, id, append ? p.next : "");
+    const result = await D.listAlbum(conn, id, append ? p.next : "", id === "root");
     const files = new Map((append ? p.files : []).map(f => [f.id, f]));
     for (const f of result.files || []) files.set(f.id, f);
     p.files = [...files.values()];

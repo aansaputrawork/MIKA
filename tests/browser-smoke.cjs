@@ -72,6 +72,8 @@ async function run() {
     const toolbar = await viewer.locator(".pv-bar").boundingBox();
     assert.equal(top.x, 26);
     assert.equal(top.y, 20);
+    assert.equal((await viewer.locator(".pv-t").boundingBox()).x, top.x);
+    assert.equal((await viewer.locator(".pv-fs .ft").first().boundingBox()).x, top.x);
     assert.ok(photo.y >= top.y + top.height);
     assert.ok(photo.y + photo.height <= filmstrip.y);
     assert.equal(toolbar.y - filmstrip.y - filmstrip.height, 16);
@@ -122,8 +124,8 @@ async function run() {
     await page.evaluate(() => {
       const media = S.photos[0].th;
       window.LDrive.albumDrives = () => [{id:"drive",email:"test@example.invalid"}];
-      window.LDrive.listAlbum = async (_, folder) => ({ files: folder === "root" ?
-        [{id:"folder",name:"Drive test",mimeType:"application/vnd.google-apps.folder"}] :
+      window.LDrive.listAlbum = async (_, folder, pageToken, flatFolders) => ({ files: folder === "root" && flatFolders ?
+        [{id:"folder",name:"Drive test",mimeType:"application/vnd.google-apps.folder",parents:["another-folder"]}] :
         ["x","y"].map(id => ({id,name:id,mimeType:"image/png"})) });
       window.LDrive.albumThumb = async () => (await fetch(media)).blob();
       S.view = "alb";

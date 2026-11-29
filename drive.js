@@ -56,7 +56,7 @@ D.up=async (f,onProgress)=>{
 
 D.refresh=async()=>{try{D.st=await call("status")}catch(e){D.st={connected:false,err:e.code}}rr()};
 D.albumDrives=()=>live().map(d=>({...d}));
-D.listAlbum=async(connId,parentId="root",pageToken="")=>call("list_gallery",{conn_id:connId,parent_id:parentId,page_token:pageToken});
+D.listAlbum=(connId,parentId="root",pageToken="",flatFolders=false)=>call("list_gallery",{conn_id:connId,parent_id:parentId,page_token:pageToken,flat_folders:flatFolders});
 D.albumThumb=async(connId,fileId)=>{const r=await raw("import_thumb",{conn_id:connId,file_id:fileId});if(!r.ok)throw E("error","Couldn't load the Google Drive thumbnail");return r.blob()};
 D.createAlbumFolder=(connId,parentId,name)=>call("create_gallery_folder",{conn_id:connId,parent_id:parentId,name});
 D.renameAlbumFolder=(connId,fileId,name)=>call("rename_gallery_folder",{conn_id:connId,file_id:fileId,name});
@@ -94,23 +94,26 @@ async function backup(l,o={}){
  try{
   for(const p of l){
    const k=n+bad,at=(f=0)=>k/N*100+f/N*100;
-   const key=JSON.stringify([owner,p.id]);
+   const key="cloud-drive-backup:"+JSON.stringify([owner,p.id]);
    try{
     if((await sb.auth.getSession()).data.session?.user.id!==owner)throw E("unauthorized");
     if(!o.silent)LProg.set({sub:`${k+1} of ${N} · ${p.name||"photo"}`,pct:at()});
     AB.msg=`Backing up to Drive ${k+1}/${N}…`;R2();
-    let receipt=pendingBackups.get(key);
+    let receipt=pendingBackups.get(key)||await idb("get",key).catch(()=>null);
+    if(receipt)pendingBackups.set(key,receipt);
     if(!receipt){
      const blob=await getBlob(p),file=new File([blob],p.name||"photo",{type:p.type||blob.type});
      file._conn=conn;
      const id=await D.up(file,pc=>{if(!o.silent)LProg.set({pct:at(.25+.75*pc/100)})});
      receipt={id,conn:D.lastCid||null};
      pendingBackups.set(key,receipt);
+     await idb("set",key,receipt).catch(()=>{});
     }
     const {data,error}=await sb.from("photos").update({backup_drive_file_id:receipt.id,backup_status:"done",drive_conn_id:receipt.conn})
       .eq("user_id",owner).eq("id",p.id).is("backup_drive_file_id",null).select("id");
     if(error)throw error;
     pendingBackups.delete(key);
+    await idb("del",key).catch(()=>{});
     if(data.length)n++;
    }catch(e){
     bad++;last=e;

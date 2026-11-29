@@ -15,7 +15,7 @@ Run `npm ci`, `npm test`, and `npm run www` from the repository root. The web bu
 1. Use a staging project and two test accounts. Verify that photo, album, recovery, and Drive connection records are isolated by account.
 2. Load a library with over 1,000 rows and test a signed URL after expiry.
 3. Upload fixtures using MIKA Cloud, Drive, and both. Interrupt the connection during metadata writing, retry, and compare the original file IDs and metadata.
-4. Test Drive status and preflight from iOS, thumbnail and download access, and video range seeks. Verify separate Drive accounts, missing folders, expired tokens, folder Trash recovery, and both manual and automatic backup.
+4. Deploy the repository version of the Drive Edge Function to staging. Test Drive status and preflight from iOS, the flat folder index, thumbnail and download access, and video range seeks. Verify separate Drive accounts, missing folders, expired tokens, folder Trash recovery, and both manual and automatic backup.
 5. Verify that deleting and restoring test media leaves the expected original and metadata in each provider.
 
 A passing web build and browser suite are separate from signing, native playback, Store submission, and staging validation. The original static `preview.html` is a historical demo. Use `npm run test:browser` for the current application bundle.
