@@ -88,3 +88,59 @@ test("loads all owner rows and signs media in bounded batches", async () => {
   assert.equal(signed.length, rows.length);
   assert.match(rows.at(-1).doc.url, /1050$/);
 });
+
+test("combined upload commits the cloud original once and recovers metadata before scheduling Drive", async () => {
+  const owner = "test-owner";
+  const journal = new Map();
+  let transfers = 0, updated, inserted, queued = 0;
+  let fail = true;
+  class Transport {
+    upload = {};
+    open() {}
+    setRequestHeader() {}
+    send() { transfers++; this.status = 200; this.onload(); }
+  }
+  const window = {
+    LUMEN_CONFIG: {SUPABASE_URL:"https://test.invalid", SUPABASE_ANON_KEY:"test"},
+    LDrive: {requestBackup:()=>{queued++;}, up(){ throw Error("Drive upload started before metadata commit"); }},
+  };
+  const client = {
+    auth:{getSession:async()=>response(session(owner)),onAuthStateChange(){}},
+    storage:{from:()=>({createSignedUrl:async()=>({data:{signedUrl:"https://test.invalid/file"}})})},
+    from(table) {
+      assert.equal(table,"photos");
+      return {
+        update(row) {
+          updated=row;
+          return {eq(){return this;},async select(){return fail?{error:new Error("network interrupted")}:{data:[]};}};
+        },
+        async insert(row) {inserted=row;return {};},
+      };
+    },
+  };
+  vm.runInNewContext(source,{
+    window, LDrive:window.LDrive, supabase:{createClient:()=>client},
+    navigator:{onLine:true}, XMLHttpRequest:Transport,
+    localStorage:{getItem:key=>journal.get(key),setItem:(key,value)=>journal.set(key,value)},
+    setTimeout:()=>0, clearTimeout,
+  });
+  const file={name:"original.jpg",type:"image/jpeg",size:42,_mode:"both",_conn:"drive-target"};
+  const assets=await window.claude.use("assets");
+  const db=await window.claude.use("db");
+  const original=await assets.upload(file);
+  const doc=db.collection("photos").doc("photo");
+  await assert.rejects(doc.set({name:file.name,aid:original.id,type:file.type,size:file.size}),{code:"metadata_pending"});
+  assert.equal(queued,0);
+  assert.equal(window.LSB.orphans(),1);
+  assert.equal(updated.backup_status,"pending");
+  assert.equal(updated.drive_conn_id,"drive-target");
+
+  fail=false;
+  const retried=await assets.upload(file);
+  assert.equal(retried.id,original.id);
+  await doc.set({name:file.name,aid:retried.id,type:file.type,size:file.size});
+  assert.equal(transfers,1);
+  assert.equal(inserted.storage_path,original.id);
+  assert.equal(window.LSB.orphans(),0);
+  assert.equal(queued,1);
+});

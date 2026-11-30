@@ -19,3 +19,10 @@ Run `npm ci`, `npm test`, and `npm run www` from the repository root. The web bu
 5. Verify that deleting and restoring test media leaves the expected original and metadata in each provider.
 
 A passing web build and browser suite are separate from signing, native playback, Store submission, and staging validation. The original static `preview.html` is a historical demo. Use `npm run test:browser` for the current application bundle.
+
+## Drive and upload regression
+
+- After deploying the updated Edge Function, reconnect the same test Drive account and verify the backup folder ID is reused. When a folder is already configured, the connection keeps its selection.
+- Upload using MIKA Cloud + Google Drive. Interrupt the connection after the cloud item appears, then retry the backup from Profile → Google Drive. Verify one library record and one original in each provider. If the library details could not be written, use Pending details → Recover.
+- Use Profile → Google Drive → Sync from Drive to choose folders for each connected Drive account. Select subfolders explicitly. Verify Pause, Resume, and Cancel. In the upload sheet, test the same controls on a slow connection and check the status of files that already finished.
+- Restore an item from Recently Deleted, reload the library, and open the restored item. Keep any older duplicate files in place during regression testing.

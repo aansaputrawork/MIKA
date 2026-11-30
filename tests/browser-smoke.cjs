@@ -33,6 +33,7 @@ async function run() {
     });
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce", serviceWorkers: "block" });
     const errors = [];
+    page.setDefaultTimeout(7000);
     page.on("pageerror", error => { errors.push(error.message); console.error(error.message); });
     const root = `http://127.0.0.1:${server.address().port}`;
     await page.route("**/*", route => route.request().url().startsWith(root) ? route.continue() : route.abort());
@@ -144,8 +145,98 @@ async function run() {
     await page.waitForFunction(() => Array.from(document.querySelectorAll(".pv-fs img")).every(image => image.naturalWidth > 0));
     await viewer.locator("[data-c]").click();
     await viewer.waitFor({ state: "detached" });
+    await page.evaluate(() => {
+      const deleted = {...S.photos[0],id:"trash-photo",del:Date.now()};
+      S.trash=[deleted];
+      window.trashWrites=[];
+      db.doc=()=>({collection:()=>({doc:id=>({set:async row=>window.trashWrites.push({id,row})})})});
+      S.view="albtrash";
+      render();
+    });
+    await page.locator('.mi[data-id="trash-photo"]').click();
+    await page.locator("[data-srec]").click();
+    await page.waitForFunction(() => S.photos.some(photo => photo.id==="trash-photo"));
+    const writes=await page.evaluate(()=>trashWrites);
+    assert.equal(writes.length,1);
+    assert.ok(!("del" in writes[0].row));
+
+    await page.evaluate(() => {
+      window.netOK=()=>true;
+      window.fpOf=async()=>"";
+      window.lSuffix=()=>"";
+      window.lAct=()=>null;
+      window.storagePicker=()=>'<select id=sm><option value=both>Both</option></select><select id=dc><option value=drive>Drive</option></select>';
+      LDrive.ff=[];
+      window.uploadAttempts=[];
+      window.finishUpload=null;
+      assets.upload=(file,_,signal)=>{
+        if(file._th)return Promise.resolve({id:"thumb",url:""});
+        uploadAttempts.push({mode:file._mode,conn:file._conn});
+        return new Promise((resolve,reject)=>{
+          signal.addEventListener("abort",()=>reject(signal.reason),{once:true});
+          window.finishUpload=()=>resolve({id:"original",url:"",sizeBytes:file.size});
+        });
+      };
+
+      window.testFile=new File(["test"],"upload.jpg",{type:"image/jpeg"});
+      upload([testFile],{mode:"both",conn:"drive",category:"Nature"});
+    });
+    await page.locator(".sheet #go").click();
+    await page.waitForFunction(() => uploadAttempts.length===1);
+    await page.locator("[data-upload-pause]").click();
+    assert.equal(await page.locator("[data-upload-pause]").textContent(),"Resume");
+    await page.locator("[data-upload-pause]").click();
+    await page.waitForFunction(() => uploadAttempts.length===2);
+    assert.deepEqual(await page.evaluate(()=>uploadAttempts),[{mode:"both",conn:"drive"},{mode:"both",conn:"drive"}]);
+    await page.evaluate(()=>finishUpload());
+    await page.locator("[data-upload-pause]").waitFor({state:"detached"});
+    assert.equal(await page.evaluate(()=>trashWrites.filter(write=>write.row.aid==="original").length),1);
+    await page.evaluate(()=>upload([testFile],{mode:"both",conn:"drive",category:"Nature"}));
+    await page.locator(".sheet #go").click();
+    await page.waitForFunction(() => uploadAttempts.length===3);
+    await page.locator("[data-upload-cancel]").click();
+    await page.locator("[data-upload-cancel]").waitFor({state:"detached"});
+    assert.equal(await page.evaluate(()=>trashWrites.filter(write=>write.row.aid==="original").length),1);
+
+    await page.evaluate(() => {
+      window.sb={auth:{getSession:async()=>({data:{session:{access_token:"test",user:{id:"test"}}}})}};
+      window.LSB={docs:()=>[],orphans:()=>0,loaded:()=>true,reload:async()=>[]};
+      window.LUMEN_CONFIG={SUPABASE_URL:location.origin, SUPABASE_ANON_KEY:"test"};
+    });
+    const driveCalls=[];
+    let releaseFolder;
+    await page.route("**/functions/v1/drive", async route=>{
+      const request=route.request().postDataJSON();
+      driveCalls.push(request);
+      if(request.action!=="list_gallery")return route.fulfill({json:{drives:[{id:"drive",email:"test@example.invalid",status:"connected"}]}});
+      if(request.flat_folders)return route.fulfill({json:{files:[
+        {id:"selected",name:"Selected folder",mimeType:"application/vnd.google-apps.folder"},
+        {id:"other",name:"Other folder",mimeType:"application/vnd.google-apps.folder"},
+      ]}});
+      await new Promise(resolve=>{releaseFolder=resolve});
+      await route.fulfill({json:{files:[{id:"backup",mimeType:"image/png",mikaBackup:true}]}}).catch(()=>{});
+    });
+    await page.addScriptTag({url:root+"/drive.js"});
+    await page.evaluate(()=>{
+      LDrive.uid="test";
+      LDrive.st={drives:[{id:"drive",email:"test@example.invalid",status:"connected"}]};
+      S.view="me";S.profileSection="drive";render();
+    });
+    await page.locator('[data-dr="syncFolders"]').click();
+    await page.getByLabel("Selected folder").check();
+    await page.locator("[data-sync-save]").click();
+    await page.locator(".lp-controls button", {hasText:"Pause"}).click();
+    await page.locator(".lp-controls button", {hasText:"Resume"}).click();
+    assert.ok(driveCalls.some(call=>call.parent_id==="selected"));
+    releaseFolder?.();
+    await page.waitForFunction(()=>document.querySelector(".lp-t")?.textContent==="0 Drive items synced");
+    assert.ok(!driveCalls.some(call=>call.parent_id==="other"||call.action==="import_thumb"));
+    await page.locator('[data-dr="syncNow"]').click();
+    await page.locator(".lp-controls button", {hasText:"Cancel"}).click();
+    releaseFolder?.();
+    await page.waitForFunction(()=>document.querySelector(".lp-t")?.textContent==="Drive sync cancelled");
     assert.deepEqual(errors, []);
-    console.log("Browser smoke passed for calendar, portrait and video playback, People grouping and Drive thumbnails.");
+    console.log("Browser smoke passed for calendar, viewer, People, Drive thumbnails, Trash recovery, upload controls and selected-folder sync.");
   } finally {
     await browser?.close();
     server.close();

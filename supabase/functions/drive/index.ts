@@ -67,6 +67,24 @@ async function mkFolder(t: string, name: string) {
   const r = await G(`${FILES}?fields=id,name`, t, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder" }) });
   return await r.json();
 }
+// Reuse the oldest writable MIKA folder in My Drive after reconnecting.
+const folderSetup = new Map<string, Promise<{id: string; name: string}>>();
+function defaultFolder(email: string, token: string) {
+  let task = folderSetup.get(email);
+  if (task) return task;
+  task = (async () => {
+    const params = new URLSearchParams({
+      q: "'root' in parents and 'me' in owners and trashed=false and mimeType='application/vnd.google-apps.folder' and (name='MIKA Photos' or name='MIKA')",
+      fields: "files(id,name,capabilities(canAddChildren))", orderBy: "createdTime asc", pageSize: "100"
+    });
+    const result = await (await G(`${FILES}?${params}`, token)).json();
+    return result.files?.find((f: {capabilities?: {canAddChildren?: boolean}}) => f.capabilities?.canAddChildren)
+      ?? await mkFolder(token, "MIKA Photos");
+  })().finally(() => folderSetup.delete(email));
+  folderSetup.set(email, task);
+  return task;
+}
+
 async function callback(u: URL) {
   const back = (q: string) => new Response(null, { status: 302, headers: { Location: APP.split("#")[0].split("?")[0] + "?" + q + "#me" } });
   if (u.searchParams.get("error")) return back("drive=error&reason=" + encodeURIComponent(u.searchParams.get("error")!));
@@ -77,9 +95,10 @@ async function callback(u: URL) {
   if (!r.ok || !j.refresh_token) return back("drive=error&reason=no_refresh_token");
   if (!String(j.scope || "").split(" ").includes("https://www.googleapis.com/auth/drive")) return back("drive=error&reason=scope_denied");
   const me = await (await fetch("https://www.googleapis.com/oauth2/v2/userinfo", { headers: { Authorization: "Bearer " + j.access_token } })).json();
+  if (!me.email) return back("drive=error&reason=google_account");
   const list = await conns(uid), old = list.find((c) => c.google_email === me.email);
   const row: Record<string, unknown> = { user_id: uid, google_email: me.email, refresh_token_enc: await enc(j.refresh_token), status: "connected", updated_at: new Date().toISOString() };
-  if (!old?.folder_id) { const f = await mkFolder(j.access_token, "MIKA Photos"); row.folder_id = f.id; row.folder_name = f.name; }
+  if (!old?.folder_id) { const f = await defaultFolder(String(me.email).toLowerCase(), j.access_token); row.folder_id = f.id; row.folder_name = f.name; }
   if (old) row.id = old.id; else row.is_default = list.length === 0;   // akun pertama otomatis jadi default
   const { error } = old ? await admin.from("drive_connections").update(row).eq("id", old.id) : await admin.from("drive_connections").insert(row);
   clearTokens(uid);
@@ -169,14 +188,35 @@ Deno.serve(async (req) => {
         await admin.from("drive_connections").update({ auto_backup: !!b.value }).eq("id", c.id);
         return json({ ok: true });
       }
+      case "reserve_upload": {
+        const { t, c } = await tok(uid, b.conn_id);
+        const { ids } = await (await G(`${FILES}/generateIds?count=1&space=drive`, t)).json();
+        if (!ids?.[0]) throw new Err("upload_failed", 502);
+        return json({ file_id: ids[0], conn_id: c.id });
+      }
       case "init_upload": {
         const { t, c } = await tok(uid, b.conn_id);
+        const id = String(b.file_id || "");
+        const size = Number(b.size);
+        const mime = String(b.mime || "application/octet-stream");
+        const backup = b.backup === true;
+        if ((id && !FID.test(id)) || !Number.isSafeInteger(size) || size < 1) throw new Err("bad_request");
+        if (id) {
+          let existing;
+          try { existing = await (await G(`${FILES}/${id}?fields=id,size,mimeType,trashed,appProperties&supportsAllDrives=true`, t)).json(); }
+          catch (e) { if (!(e instanceof Err && e.status === 404)) throw e; }
+          if (existing) {
+            if (existing.trashed || existing.appProperties?.mikaUpload !== uid || Number(existing.size) !== size || existing.mimeType !== mime) throw new Err("upload_failed", 409);
+            return json({ file_id: id, conn_id: c.id });
+          }
+        }
         if (!c.folder_id) throw new Err("folder_missing", 404);
         const f = await (await G(`${FILES}/${c.folder_id}?fields=trashed`, t)).json();
         if (f.trashed) throw new Err("folder_missing", 404);
         const r = await G("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", t, { method: "POST",
-          headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": String(b.mime || "application/octet-stream"), "X-Upload-Content-Length": String(b.size || 0), Origin: req.headers.get("origin") || new URL(APP).origin },
-          body: JSON.stringify({ name: String(b.name || "photo").slice(0, 200), parents: [c.folder_id] }) });
+          headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": mime, "X-Upload-Content-Length": String(size), Origin: req.headers.get("origin") || new URL(APP).origin },
+          body: JSON.stringify({ ...(id ? { id } : {}), name: String(b.name || "photo").slice(0, 200), parents: [c.folder_id],
+            appProperties: { mikaUpload: uid, ...(backup ? { mikaBackup: "1" } : {}) } }) });
         return json({ uploadUrl: r.headers.get("location"), conn_id: c.id });
       }
       case "stream_url": {
@@ -228,11 +268,13 @@ Deno.serve(async (req) => {
         const params = new URLSearchParams({
           q, pageSize: "100", orderBy: flatFolders ? "name" : "folder,name",
           supportsAllDrives: "true", includeItemsFromAllDrives: "true", corpora: flatFolders ? "user" : "allDrives",
-          fields: "nextPageToken,files(id,name,mimeType,thumbnailLink,webViewLink,createdTime,imageMediaMetadata(width,height,location(latitude,longitude)),videoMediaMetadata(width,height,durationMillis),size,parents)"
+          fields: "nextPageToken,files(id,name,mimeType,thumbnailLink,webViewLink,createdTime,imageMediaMetadata(width,height,location(latitude,longitude)),videoMediaMetadata(width,height,durationMillis),size,parents,appProperties)"
         });
         if (b.page_token) params.set("pageToken", String(b.page_token));
         const r = await G(`${FILES}?${params}`, t), j = await r.json();
-        return json({ files: j.files || [], next_page_token: j.nextPageToken || "" });
+        const files = (j.files || []).map(({ appProperties, ...file }: {appProperties?: Record<string, string>; [field: string]: unknown}) =>
+          ({ ...file, mikaBackup: appProperties?.mikaBackup === "1" }));
+        return json({ files, next_page_token: j.nextPageToken || "" });
       }
       case "create_gallery_folder": {
         const parent = String(b.parent_id || "root"), name = String(b.name || "").trim().slice(0, 100);

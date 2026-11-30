@@ -135,12 +135,13 @@ async function put(n,id,d){
  }
 
  const owner=uid;
- if(!owner||(await sb.auth.getSession()).data.session?.user.id!==owner)throw new Error("Account changed");
+ if(!owner)throw new Error("Account changed");
  const recoverable=n==="photos"&&!!META.get(d.aid)&&!!(cols.storage_path||cols.google_drive_file_id);
  if(recoverable&&META.get(d.aid)?.sha256)data={...data,sha256:META.get(d.aid).sha256};
  const row={id,user_id:owner,data,...cols};
  if(recoverable){setOr([...orph().filter(x=>x.id!==id),row])}
  try{
+  if((await sb.auth.getSession()).data.session?.user.id!==owner||uid!==owner)throw new Error("Account changed");
   const{data:u,error:e1}=await sb.from(n).update({data,...cols}).eq("id",id).eq("user_id",owner).select("id");
   if(e1)throw e1;
   if(uid!==owner)throw new Error("Account changed");
@@ -153,6 +154,7 @@ async function put(n,id,d){
  }
  if(d.aid)META.delete(d.aid);
  rl(n);
+ if(cols.backup_status==="pending")window.LDrive?.requestBackup?.();
 }
 const coll=n=>({doc:id=>({set:d=>put(n,id,d),async delete(){const{error}=await sb.from(n).delete().eq("id",id).eq("user_id",uid);if(error)throw error;rl(n)},
  onSnapshot:(cb,er)=>watch(n,rows=>{const r=rows.find(x=>x.id===id);cb({data:()=>r?r.doc:undefined})},er)}),
@@ -161,9 +163,12 @@ const DB={doc:()=>({collection:coll}),collection:coll};
 
 const BIG=6291456;
 
-const tusUp=(key,f,onProgress)=>new Promise(res=>{
+const tusUp=(key,f,onProgress,signal)=>new Promise(res=>{
  sb.auth.getSession().then(({data:{session:s}})=>{
  if(!s||!key.startsWith(s.user.id+"/"))throw new Error("Invalid upload owner");
+ if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
+ const finish=error=>{signal?.removeEventListener("abort",abort);res({error})};
+ const abort=()=>u.abort().then(()=>finish(signal.reason),()=>finish(signal.reason));
  const u=new tus.Upload(f,{
   endpoint:C.SUPABASE_URL+"/storage/v1/upload/resumable",
   retryDelays:[0,2000,5000,10000,20000],
@@ -181,22 +186,25 @@ const tusUp=(key,f,onProgress)=>new Promise(res=>{
   onProgress:(sent,total)=>{
    if(onProgress)onProgress(Math.round(sent/total*100),sent,total);
   },
-  onError:e=>res({error:e}),
-  onSuccess:()=>res({error:null})
+  onError:finish,
+  onSuccess:()=>finish(null)
  });
+ signal?.addEventListener("abort",abort,{once:true});
  u.findPreviousUploads().then(p=>{
+  if(signal?.aborted)return;
   const match=p.find(x=>x.metadata?.objectName===key&&x.metadata?.bucketName==="photos"&&x.size===f.size);
   if(match)u.resumeFromPreviousUpload(match);
   u.start();
- }).catch(e=>res({error:e}));
+ }).catch(finish);
  }).catch(e=>res({error:e}));
 });
 
-const xhrUp=(key,f,onProgress)=>new Promise(resolve=>{
+const xhrUp=(key,f,onProgress,signal)=>new Promise(resolve=>{
  const s=sb.auth.getSession();
  s.then(({data:{session}})=>{
   if(!session||!key.startsWith(session.user.id+"/"))throw new Error("Invalid upload owner");
-  const x=new XMLHttpRequest();
+  if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
+  const x=new XMLHttpRequest(),abort=()=>x.abort();
   const path=key.split("/").map(encodeURIComponent).join("/");
   x.open("POST",C.SUPABASE_URL+"/storage/v1/object/photos/"+path);
   x.setRequestHeader("Authorization","Bearer "+session.access_token);
@@ -219,17 +227,20 @@ const xhrUp=(key,f,onProgress)=>new Promise(resolve=>{
    }
   };
   x.onerror=()=>resolve({error:off()});
-  x.onabort=()=>resolve({error:new Error("Upload cancelled")});
+  x.onabort=()=>resolve({error:signal?.reason||new Error("Upload cancelled")});
   x.ontimeout=()=>resolve({error:new Error("Upload timed out")});
   x.timeout=30*60*1000;
+  x.onloadend=()=>signal?.removeEventListener("abort",abort);
+  signal?.addEventListener("abort",abort,{once:true});
   x.send(f);
  }).catch(e=>resolve({error:e}));
 });
 
 const off=()=>Object.assign(new Error("You're offline. Check your connection and try again."),{code:"offline"});
 
+const uploads=new WeakMap();
 const AS={
- async upload(f,onProgress){
+ async upload(f,onProgress,signal){
   if(!navigator.onLine)throw off();
   const session=await ses(),owner=session.user.id;
   if(!f||!Number.isSafeInteger(f.size)||f.size<=0)throw new Error("Empty or invalid file");
@@ -245,48 +256,46 @@ const AS={
 
   const mode=(f._th||f._forceSupabase)?"supabase":(f._mode||window.LUMEN_MODE||"supabase"); // f._mode: dipakai backup otomatis/impor agar tidak bergantung pada pilihan global
 
-  if(mode=="drive"){
-   
-   const did=await LDrive.up(f,(p,l,t)=>onProgress&&onProgress(p,l,t));
+  const selected=f._conn??window.LUMEN_DRIVE??"";
+  const conn=mode==="supabase"?"":window.LDrive?.uploadConnection?.(selected)||selected;
+  const keyByMode=JSON.stringify([owner,mode,conn]);
+  const previous=uploads.get(f);
+  const attempt=previous?.scope===keyByMode?previous:{scope:keyByMode,drive:{}};
+  uploads.set(f,attempt);
+  if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
+
+  if(mode==="drive"){
+   const did=attempt.completed||await LDrive.up(f,onProgress,{signal,conn,attempt:attempt.drive});
    await checkOwner();
-   META.set(did,{prov:"drive",did,bs:"done",cid:LDrive.lastCid,sha256});
+   attempt.completed=did;
+   META.set(did,{prov:"drive",did,bs:"done",cid:attempt.drive.conn,sha256});
    return{id:did,url:"",sizeBytes:f.size};
   }
 
   const big=!f._th&&f.size>BIG&&window.tus;
-  const key=`${owner}/${f._th?"thumbs/":""}${big?f.lastModified+"_"+f.size:Date.now()+"_"+Math.random().toString(36).slice(2,7)}_${f.name.replace(/[^\w.-]/g,"_")}`;
-
-  const report=(p,l,t)=>{
-   if(onProgress)onProgress(p,l,t);
-  };
-
-  const result=big
-   ?await tusUp(key,f,report)
-   :await xhrUp(key,f,report);
-
-  if(result.error)throw navigator.onLine?result.error:off();
-
-  await checkOwner();
-  const{data,error:signError}=await sb.storage.from("photos").createSignedUrl(key,3600);
-  if(signError)console.warn("Uploaded file URL unavailable",signError);
-
-  if(!f._th){
-   const m={prov:"supabase",bs:"none",sha256};
-   if(mode=="both"){
-    try{
-     m.did=await LDrive.up(f,(p,l,t)=>onProgress&&onProgress(50+p/2,l,t));
-     m.bs="done";m.cid=LDrive.lastCid;
-    }catch(e){
-     m.bs="failed";
-     LDrive.uf++;
-     LDrive.lastErr=e.message;
-    }
+  const key=attempt.key||=`${owner}/${f._th?"thumbs/":""}${big?f.lastModified+"_"+f.size:Date.now()+"_"+Math.random().toString(36).slice(2,7)}_${f.name.replace(/[^\w.-]/g,"_")}`;
+  const bucket=sb.storage.from("photos");
+  if(!attempt.completed){
+   const interrupted=attempt.started;
+   attempt.started=true;
+   const result=big?await tusUp(key,f,onProgress,signal):await xhrUp(key,f,onProgress,signal);
+   if(result.error){
+    if(signal?.aborted)throw signal.reason||new DOMException("Transfer stopped","AbortError");
+    if(!navigator.onLine)throw off();
+    // A previous request can have committed even if its response was lost.
+    if(!interrupted)throw result.error;
+    const slash=key.lastIndexOf("/"),name=key.slice(slash+1);
+    const info=await bucket.list(key.slice(0,slash),{search:name,limit:100}).catch(()=>null);
+    if(info?.error||!info?.data?.some(object=>object.name===name&&Number(object.metadata?.size)===f.size))throw result.error;
    }
-   await checkOwner();
-   META.set(key,m);
+   attempt.completed=key;
   }
+  await checkOwner();
+  let url="";
+  try{url=(await bucket.createSignedUrl(key,3600)).data?.signedUrl||""}catch(_){}
+  if(!f._th)META.set(key,{prov:"supabase",bs:mode==="both"?"pending":"none",cid:mode==="both"?conn||null:null,sha256});
+  return{id:key,url,sizeBytes:f.size};
 
-  return{id:key,url:data?.signedUrl||"",sizeBytes:f.size};
  },
 
  async delete(id){
@@ -301,6 +310,26 @@ const AS={
 const DL={save:async({filename,data,album})=>window.LDL?LDL.save(data,filename,{album}):(()=>{const a=document.createElement("a"),u=URL.createObjectURL(data);a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);return{kind:"saved",msg:"Saved to Downloads"}})()}; // jalur sebenarnya ada di download.js
 window.claude={use:async n=>{const s=await ses();if(n=="user")return{id:async()=>s.user.id,me:async()=>({name:s.user.user_metadata?.name||"",email:s.user.email})};return{db:DB,assets:AS,downloads:DL}[n]||null}};
 window.LSB={async freshMediaURL(p){const owner=uid,key=p.aid;if(!owner||typeof key!=="string"||!key.startsWith(owner+"/"))throw new Error("Invalid media path");const {data,error}=await sb.storage.from("photos").createSignedUrl(key,3600);if(error)throw error;if(uid!==owner)throw new Error("Account changed");if(!data?.signedUrl)throw new Error("Media URL unavailable");signedCache.set(key,{url:data.signedUrl,expires:Date.now()+3600000});p.url=data.signedUrl;return p.url},reload:n=>load(n),loaded:n=>!!R[n],docs:n=>(R[n]||[]).map(r=>({...r.doc,id:r.id})),meta:(k,v)=>META.set(k,v),orphans:()=>orph().length,
- async retryOrphans(){const owner=uid;if(!owner)throw new Error("Authentication required");const a=orph(),keep=[];for(const r of a){if(uid!==owner)throw new Error("Account changed");const{error}=await sb.from("photos").insert(r);if(error){if(error.code!=="23505"){keep.push(r);continue}const {data, error:check}=await sb.from("photos").select("id,storage_path,google_drive_file_id").eq("user_id",owner).eq("id",r.id).maybeSingle();if(check||!data||data.storage_path!== (r.storage_path||null)||data.google_drive_file_id!==(r.google_drive_file_id||null))keep.push(r)}}if(uid!==owner)throw new Error("Account changed");setOr(keep);await load("photos");return a.length-keep.length},
+ async retryOrphans(){
+  const owner=uid;
+  if(!owner)throw new Error("Authentication required");
+  let recovered=0;
+  for(const row of orph()){
+   if(uid!==owner)throw new Error("Account changed");
+   const {error}=await sb.from("photos").insert(row);
+   if(error){
+    if(error.code!=="23505")continue;
+    const {data,error:check}=await sb.from("photos").select("id,storage_path,google_drive_file_id").eq("user_id",owner).eq("id",row.id).maybeSingle();
+    if(check||!data||data.storage_path!==(row.storage_path||null)||data.google_drive_file_id!==(row.google_drive_file_id||null))continue;
+   }
+   if(uid!==owner)throw new Error("Account changed");
+   setOr(orph().filter(record=>record.id!==row.id));
+   if(row.data?.aid)META.delete(row.data.aid);
+   recovered++;
+  }
+  await load("photos");
+  if(recovered)window.LDrive?.requestBackup?.();
+  return recovered;
+ },
  async logout(){await sb.auth.signOut();location.reload()}};
 })();

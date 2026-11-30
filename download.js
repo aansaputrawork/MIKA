@@ -78,14 +78,29 @@ const P=window.LProg={};
 let el,raf=0,floor=0,hide=0,last=0,V={title:"",sub:"",pct:0,ind:false};
 const q=s=>el&&el.querySelector(s);
 const mk=()=>{if(el&&el.isConnected)return el;el=document.createElement("div");el.className="lprog";el.setAttribute("role","status");el.setAttribute("aria-live","polite");
- el.innerHTML='<div class=lp-h><b class=lp-t></b><span class=lp-p></span></div><div class=lp-s></div><div class=lp-bar><i></i></div>';document.body.append(el);return el};
+ el.innerHTML='<div class=lp-h><b class=lp-t></b><span class=lp-p></span></div><div class=lp-s></div><div class=lp-bar><i></i></div><div class=lp-controls hidden></div>';document.body.append(el);return el};
 const flush=()=>{raf=0;last=Date.now();if(!el)return;q(".lp-t").textContent=V.title;q(".lp-s").textContent=V.sub;
  q(".lp-p").textContent=V.ind?"":Math.round(V.pct)+"%";el.classList.toggle("ind",!!V.ind);q(".lp-bar i").style.transform="scaleX("+(V.ind?1:V.pct/100)+")"};
 const sched=()=>{if(raf)return;const w=Math.max(0,240-(Date.now()-last));raf=setTimeout(()=>requestAnimationFrame(flush),w)};
-P.start=(title,sub="")=>{clearTimeout(hide);clearTimeout(raf);raf=0;floor=0;V={title,sub,pct:0,ind:false};mk();el.classList.remove("done","err","out");flush();requestAnimationFrame(()=>el&&el.classList.add("in"))};
+P.controls=actions=>{
+ if(!el&&!actions)return;
+ mk();
+ const bar=q(".lp-controls");
+ bar.replaceChildren();bar.hidden=!actions;
+ el.classList.toggle("interactive",!!actions);
+ if(!actions)return;
+ const button=(text,onClick)=>{
+  const control=document.createElement("button");
+  control.className="chip";control.type="button";control.textContent=text;control.onclick=onClick;
+  bar.append(control);
+ };
+ button(actions.paused?"Resume":"Pause",actions.onPause);
+ button("Cancel",actions.onCancel);
+};
+P.start=(title,sub="")=>{clearTimeout(hide);clearTimeout(raf);raf=0;floor=0;V={title,sub,pct:0,ind:false};mk();P.controls(null);el.classList.remove("done","err","out");flush();requestAnimationFrame(()=>el&&el.classList.add("in"))};
 // o: {title, sub, pct (0-100), ind (true = tanpa persentase)}
 P.set=o=>{if(!el)return;if(o.pct!=null){o.pct=Math.max(floor,Math.min(100,+o.pct||0));floor=o.pct}Object.assign(V,o);sched()};
-const end=(cls,title,sub,ms)=>{if(!el)mk();clearTimeout(raf);raf=0;clearTimeout(hide);V.title=title;V.sub=sub||"";V.ind=false;if(cls=="done")V.pct=100;flush();el.classList.add(cls,"in");
+const end=(cls,title,sub,ms)=>{if(!el)mk();P.controls(null);clearTimeout(raf);raf=0;clearTimeout(hide);V.title=title;V.sub=sub||"";V.ind=false;if(cls=="done")V.pct=100;flush();el.classList.add(cls,"in");
  hide=setTimeout(()=>{if(!el)return;el.classList.add("out");setTimeout(()=>{if(el&&el.classList.contains("out")){el.remove();el=null}},400)},ms)};
 P.done=(title,sub)=>end("done",title,sub,2600);
 P.fail=(title,sub)=>end("err",title,sub,6000);
