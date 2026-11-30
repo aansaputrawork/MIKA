@@ -63,6 +63,15 @@ async function G(url: string, t: string, init: RequestInit = {}) {
   throw new Err("drive_error", r.status, tx.slice(0, 200));
 }
 const FILES = "https://www.googleapis.com/drive/v3/files";
+function uploadSession(value: string) {
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Err("bad_request"); }
+  if (url.origin !== "https://www.googleapis.com" || url.pathname !== "/upload/drive/v3/files" || !url.searchParams.get("upload_id")) {
+    throw new Err("bad_request");
+  }
+  return url.href;
+}
+const uploadProof = (uid: string, conn: string, size: number, url: string) => sign(JSON.stringify(["upload", uid, conn, size, url]));
 async function mkFolder(t: string, name: string) {
   const r = await G(`${FILES}?fields=id,name`, t, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder" }) });
   return await r.json();
@@ -217,7 +226,34 @@ Deno.serve(async (req) => {
           headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": mime, "X-Upload-Content-Length": String(size), Origin: req.headers.get("origin") || new URL(APP).origin },
           body: JSON.stringify({ ...(id ? { id } : {}), name: String(b.name || "photo").slice(0, 200), parents: [c.folder_id],
             appProperties: { mikaUpload: uid, ...(backup ? { mikaBackup: "1" } : {}) } }) });
-        return json({ uploadUrl: r.headers.get("location"), conn_id: c.id });
+        const url = r.headers.get("location");
+        if (!url) throw new Err("upload_failed", 502);
+        const uploadUrl = uploadSession(url);
+        return json({ uploadUrl, proof: await uploadProof(uid, c.id, size, uploadUrl), conn_id: c.id });
+      }
+      case "upload_status": {
+        const size = Number(b.size), conn = String(b.conn_id || "");
+        if (!Number.isSafeInteger(size) || size < 1 || !conn || !b.proof) throw new Err("bad_request");
+        const url = uploadSession(String(b.upload_url || ""));
+        if (b.proof !== await uploadProof(uid, conn, size, url)) throw new Err("forbidden", 403);
+        if (!pick(await conns(uid), conn)) throw new Err("not_connected");
+        let r;
+        try { r = await fetch(url, { method: "PUT", headers: { "Content-Range": `bytes */${size}` }, redirect: "manual", signal: AbortSignal.timeout(20000) }); }
+        catch { throw new Err("offline", 503); }
+        if (r.status === 404 || r.status === 410) return json({ expired: true });
+        if (r.status === 308) {
+          const range = /^bytes=0-(\d+)$/.exec(r.headers.get("range") || "");
+          const offset = range ? Number(range[1]) + 1 : 0;
+          if (!Number.isSafeInteger(offset) || offset >= size) throw new Err("upload_failed", 502);
+          return json({ offset });
+        }
+        if (r.ok) {
+          const { id } = await r.json();
+          if (typeof id !== "string" || !FID.test(id)) throw new Err("upload_failed", 502);
+          return json({ file_id: id });
+        }
+        if (r.status >= 500) throw new Err("offline", 503);
+        throw new Err("upload_failed", 409);
       }
       case "stream_url": {
         const fid = String(b.file_id || "");

@@ -73,6 +73,11 @@
   input.click();
  }
 
+ function tile(photo,choice) {
+  const src=photo._gdrive&&!photo.th?`data-drive-thumb="${esc(photo.aid)}"`:`src="${esc(T(photo)||placeholder)}"`;
+  return `<button type=button data-x="${esc(choice)}" aria-label="${esc(photo.name||"Photo")}"><img loading="lazy" alt="" ${src}></button>`;
+ }
+
  function edit(id, items, more) {
   sheet(`<h3>Change Cover</h3><button class=o data-x=album>Choose from album</button>
    <button class=o data-x=library>Choose from library</button><button class=o data-x=device>Choose from device</button>`, mode => {
@@ -82,7 +87,7 @@
    const pick = () => {
     const photos = (fromAlbum ? items() : library()).filter(p => !isVid(p));
     if (!photos.length && !(fromAlbum && more?.available())) return toast("No photos available");
-    const rows = photos.map((p, index) => `<button data-x="${index}" aria-label="${esc(p.name || "Photo")}"><img loading="lazy" alt="" ${p._gdrive && !p.th ? `data-drive-thumb="${esc(p.aid)}"` : `src="${esc(T(p) || placeholder)}"`}></button>`).join("");
+    const rows = photos.map(tile).join("");
     const loadMore = fromAlbum && more?.available();
     const panel = sheet(`<h3>Choose a cover</h3><div class="mbgrid cover-picker">${rows}</div>${loadMore ? '<button class=o data-x=more>Load more</button>' : ""}`, async choice => {
      if (choice === "more") {
@@ -106,5 +111,5 @@
    pick();
   });
  }
- window.AlbumCovers = {key, image, paint, start, edit, commit};
+ window.AlbumCovers = {key, image, paint, start, edit, commit, tile};
 })();

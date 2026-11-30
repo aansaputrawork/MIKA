@@ -15,46 +15,105 @@ async function raw(action,body={},signal){
  try{return await fetch(FN,{method:"POST",headers,body:JSON.stringify({action,...body}),signal})}
  catch(e){if(signal?.aborted)throw signal.reason||new DOMException("Transfer stopped","AbortError");throw E("offline")}
 }
-async function call(action,body,signal){const r=await raw(action,body,signal),j=await r.json().catch(()=>({}));if(!r.ok)throw E(j.code||"error",j.message);return j}
+async function call(action,body,signal){const r=await raw(action,body,signal),j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(E(j.code||"error",j.message),{status:r.status});return j}
+
+const stalled=()=>E("offline","Connection interrupted. Retry to continue the Drive backup.");
+async function transferStep(run,signal){
+ const controller=new AbortController(),abort=()=>controller.abort();
+ if(signal?.aborted)throw signal.reason||new DOMException("Transfer stopped","AbortError");
+ signal?.addEventListener("abort",abort,{once:true});
+ addEventListener("offline",abort,{once:true});
+ const timeout=setTimeout(abort,30000);
+ const interrupted=new Promise((_,reject)=>{
+  controller.signal.addEventListener("abort",()=>reject(signal?.reason||stalled()),{once:true});
+ });
+ try{return await Promise.race([run(controller.signal),interrupted])}
+ finally{clearTimeout(timeout);signal?.removeEventListener("abort",abort);removeEventListener("offline",abort)}
+}
+
+function sendDriveChunk(url,file,start,end,resumable,onProgress,signal){
+ if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
+ return new Promise((resolve,reject)=>{
+  const xhr=new XMLHttpRequest();
+  let idle;
+  const stop=()=>xhr.abort();
+  const reset=()=>{clearTimeout(idle);idle=setTimeout(stop,30000)};
+  const finish=(error,result)=>{
+   clearTimeout(idle);
+   signal?.removeEventListener("abort",stop);removeEventListener("offline",stop);
+   if(error)reject(error);else resolve(result);
+  };
+  xhr.open("PUT",url);
+  xhr.setRequestHeader("Content-Type",file.type||"application/octet-stream");
+  if(resumable)xhr.setRequestHeader("Content-Range",`bytes ${start}-${end-1}/${file.size}`);
+  xhr.upload.onprogress=event=>{
+   reset();
+   if(event.lengthComputable)onProgress?.(Math.round((start+event.loaded)/file.size*100),start+event.loaded,file.size);
+  };
+  xhr.onload=()=>{
+   if(xhr.status===308&&resumable)return finish(null,{incomplete:true});
+   if(xhr.status>=200&&xhr.status<300){
+    try{const id=JSON.parse(xhr.responseText).id;if(id)return finish(null,{id})}catch(_){}
+   }
+   if(resumable&&(xhr.status===404||xhr.status===410))return finish(null,{expired:true});
+   finish(xhr.status===0||xhr.status>=500?stalled():E(/quota/i.test(xhr.responseText||"")?"quota":xhr.status===401?"token_expired":"upload_failed"));
+  };
+  xhr.onerror=()=>finish(stalled());
+  xhr.onabort=()=>finish(signal?.aborted?(signal.reason||new DOMException("Upload stopped","AbortError")):stalled());
+  signal?.addEventListener("abort",stop,{once:true});
+  addEventListener("offline",stop,{once:true});
+  reset();
+  try{xhr.send(resumable?file.slice(start,end):file)}catch(error){finish(error)}
+ });
+}
 
 D.up=async (file,onProgress,{signal,conn,backup=false,attempt={},remember}={})=>{
+ const request=(action,body)=>transferStep(stepSignal=>call(action,body,stepSignal),signal);
  const mime=file.type||"application/octet-stream";
  if(!attempt.id){
   try{
-   const reserved=await call("reserve_upload",{conn_id:conn},signal);
+   const reserved=await request("reserve_upload",{conn_id:conn});
    if(!reserved.file_id||!reserved.conn_id)throw E("upload_failed");
    Object.assign(attempt,{id:reserved.file_id,conn:reserved.conn_id});
    await remember?.(attempt);
   }catch(e){
-   // Staggered frontend and Edge Function rollouts can use the older endpoint.
    if(e.code!=="bad_request")throw e;
   }
  }
- const result=await call("init_upload",{name:file.name,mime,size:file.size,conn_id:attempt.conn??conn,file_id:attempt.id,backup},signal);
- D.lastCid=result.conn_id||"";
- attempt.conn=D.lastCid;
- if(result.file_id)return result.file_id;
- if(!result.uploadUrl)throw E("upload_failed");
- if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
- return new Promise((resolve,reject)=>{
-  const x=new XMLHttpRequest(),abort=()=>x.abort();
-  x.open("PUT",result.uploadUrl);
-  x.setRequestHeader("Content-Type",mime);
-  x.upload.onprogress=e=>{if(e.lengthComputable)onProgress?.(Math.round(e.loaded/e.total*100),e.loaded,e.total)};
-  x.onload=()=>{
-   if(x.status>=200&&x.status<300){
-    try{const id=JSON.parse(x.responseText).id;if(!id)throw E("upload_failed");resolve(id)}
-    catch(e){reject(E("upload_failed"))}
-   }else reject(E(/quota/i.test(x.responseText||"")?"quota":x.status===401?"token_expired":x.status===404?"folder_missing":"upload_failed"));
-  };
-  x.timeout=30*60*1000;
-  x.ontimeout=()=>reject(E("upload_failed","Google Drive upload timed out."));
-  x.onerror=()=>reject(E("offline"));
-  x.onabort=()=>reject(signal?.reason||E("upload_failed"));
-  x.onloadend=()=>signal?.removeEventListener("abort",abort);
-  signal?.addEventListener("abort",abort,{once:true});
-  x.send(file);
- });
+ const status=()=>request("upload_status",{conn_id:attempt.conn,upload_url:attempt.url,proof:attempt.proof,size:file.size});
+ const clear=async()=>{delete attempt.url;delete attempt.proof;await remember?.(attempt)};
+ for(let session=0;session<2;session++){
+  let offset=0;
+  if(attempt.url&&attempt.proof){
+   const previous=await status();
+   if(previous.file_id)return previous.file_id;
+   if(previous.expired)await clear();
+   else offset=previous.offset;
+  }
+  if(!attempt.url){
+   const result=await request("init_upload",{name:file.name,mime,size:file.size,conn_id:attempt.conn??conn,file_id:attempt.id,backup});
+   D.lastCid=result.conn_id||"";
+   attempt.conn=D.lastCid;
+   if(result.file_id)return result.file_id;
+   if(!result.uploadUrl)throw E("upload_failed");
+   if(!result.proof)return (await sendDriveChunk(result.uploadUrl,file,0,file.size,false,onProgress,signal)).id;
+   Object.assign(attempt,{url:result.uploadUrl,proof:result.proof});
+   await remember?.(attempt);
+  }
+  const chunk=4*1024*1024;
+  for(;;){
+   if(!Number.isSafeInteger(offset)||offset<0||offset>=file.size)throw E("upload_failed");
+   const result=await sendDriveChunk(attempt.url,file,offset,Math.min(offset+chunk,file.size),true,onProgress,signal);
+   if(result.id)return result.id;
+   if(result.expired){await clear();break}
+   const progress=await status();
+   if(progress.file_id)return progress.file_id;
+   if(progress.expired){await clear();break}
+   if(progress.offset<=offset)throw stalled();
+   offset=progress.offset;
+  }
+ }
+ throw stalled();
 };
 
 D.refresh=async()=>{try{D.st=await call("status")}catch(e){D.st=e.code==="offline"&&D.st?{...D.st,err:e.code}:{connected:false,err:e.code}}rr()};
@@ -123,12 +182,13 @@ window.storagePicker=()=>{const d=dflt(),o=ok(),a=o&&d&&d.auto_backup,L=live();
 window.lMode=s=>{const m=(s.querySelector("#sm")||{}).value||"supabase";D.ff.length=0;D.uf=0;if(m==="drive"&&!ok()){toast(MSG[drives().some(x=>x.status=="expired")?"token_expired":"not_connected"]);return null}window.LUMEN_DRIVE=(s.querySelector("#dc")||{}).value||"";return m};
 window.lSuffix=()=>(D.ff.length?" · failed: "+D.ff.length:"")+(D.uf?" · Drive backup failed: "+D.uf:"");
 window.lAct=()=>{if(D.ff.length){const l=D.ff.splice(0),options=D.retryOptions;D.uf=0;return{l:"Retry",f:()=>upload(l,options)}}if(D.uf){D.uf=0;return{l:"Retry",f:()=>backup(S.photos.filter(p=>p.bs=="failed"))}}};
-const pendingBackups=new Map();
+const pendingBackups=new Map(),interruptedBackups=new Set();
 async function backup(l,o={}){
  if(D.busy||D.importing||!l.length||!D.uid)return;
  const owner=D.uid,conn=dflt()?.id||"";
  D.busy=true;
  let n=0,bad=0,last;
+ const remaining=new Set(l.map(photo=>photo.id));
  const N=l.length,task={paused:false,cancelled:false};
  LProg.start("Backing up to Google Drive",`0 of ${N}`);
  const controls=()=>LProg.controls({paused:task.paused,onPause:()=>{
@@ -139,7 +199,7 @@ async function backup(l,o={}){
   controls();
  },onCancel:()=>{
   task.cancelled=true;task.controller?.abort();task.wake?.();
-  for(const photo of l)AB.suspended.add(photo.id);
+  for(const photo of l){AB.suspended.add(photo.id);interruptedBackups.delete(photo.id)}
   LProg.controls(null);
  }});
  controls();
@@ -161,8 +221,10 @@ async function backup(l,o={}){
       pendingBackups.set(key,value);
       await idb("set",key,value).catch(()=>{});
      };
-     const blob=await getBlob(p),file=new File([blob],p.name||"photo",{type:p.type||blob.type});
+     const blob=await transferStep(signal=>getBlob(p,{signal}));
+     const file=new File([blob],p.name||"photo",{type:p.type||blob.type});
      const attempt=state.attempt||{};
+     if(!state.attempt)state.attempt=attempt;
      let id;
      while(!id){
       await scanCheckpoint(task);
@@ -177,18 +239,20 @@ async function backup(l,o={}){
      receipt={id,conn:attempt.conn||null};
      await remember(receipt);
     }
-    const {data,error}=await sb.from("photos").update({backup_drive_file_id:receipt.id,backup_status:"done",drive_conn_id:receipt.conn})
-      .eq("user_id",owner).eq("id",p.id).is("backup_drive_file_id",null).is("deleted_at",null).select("id");
+    const {data,error}=await transferStep(signal=>sb.from("photos").update({backup_drive_file_id:receipt.id,backup_status:"done",drive_conn_id:receipt.conn})
+      .eq("user_id",owner).eq("id",p.id).is("backup_drive_file_id",null).is("deleted_at",null).select("id").abortSignal(signal));
     if(error)throw error;
+    remaining.delete(p.id);interruptedBackups.delete(p.id);
     if(!data.length)continue;
     pendingBackups.delete(key);
     await idb("del",key).catch(()=>{});
     n++;
    }catch(e){
     if(task.cancelled)break;
+    if(!navigator.onLine||e instanceof TypeError||e.status>=500)e=stalled();
     bad++;last=e;
-    if(!pendingBackups.get(key)?.id&&e.code!=="unauthorized"){
-     try{await sb.from("photos").update({backup_status:"failed"}).eq("user_id",owner).eq("id",p.id).is("backup_drive_file_id",null)}catch(_){}
+    if(!pendingBackups.get(key)?.id&&!["unauthorized","offline"].includes(e.code)){
+     try{await transferStep(signal=>sb.from("photos").update({backup_status:"failed"}).eq("user_id",owner).eq("id",p.id).is("backup_drive_file_id",null).abortSignal(signal))}catch(_){}
     }
     if(["unauthorized","token_expired","not_connected","quota","offline","folder_missing"].includes(e.code)){AB.tried.delete(p.id);break;}
    }
@@ -196,13 +260,16 @@ async function backup(l,o={}){
  }catch(e){
   if(!task.cancelled){bad++;last=e}
  }finally{
-  await LSB.reload("photos").catch(()=>{});
   D.busy=false;
-  D.refresh();
+  if(navigator.onLine)LSB.reload("photos").catch(()=>{});
  }
  AB.msg=bad?`${n} backed up to Drive, ${bad} failed`:`${n} backed up to Drive`;R2();
  if(task.cancelled)LProg.done("Drive backup cancelled",`${n} already backed up`);
- else if(bad)LProg.fail(`${n} backed up, ${bad} failed`,last?.message);
+ else if(last?.code==="offline"){
+  LProg.fail("Drive backup interrupted","Reconnect, then tap Retry in Google Drive.");
+  for(const id of remaining){AB.tried.delete(id);interruptedBackups.add(id)}
+  rr();
+ }else if(bad)LProg.fail(`${n} backed up, ${bad} failed`,last?.message);
  else LProg.done(`${n} photo${n===1?"":"s"} backed up to Google Drive`);
 }
 const furl=d=>"https://drive.google.com/drive/folders/"+d.folder_id;
@@ -226,7 +293,7 @@ const A={
  open(id){window.open(furl(dr(id)),"_blank","noopener")},
  share(id){window.open(furl(dr(id)),"_blank","noopener");toast("Use Share on the folder in Google Drive to manage access")},
  async auto(id){const d=dr(id);try{await call("set_auto",{conn_id:d.id,value:!d.auto_backup});D.refresh()}catch(e){toast("Failed: "+e.message)}},
- retry(){backup(S.photos.filter(p=>p.bs=="failed"))},
+ retry(){backup(S.photos.filter(p=>p.sp==="supabase"&&(p.bs==="failed"||p.bs==="pending"||interruptedBackups.has(p.id))))},
  all(){backup(S.photos.filter(p=>p.sp=="supabase"&&p.bs!="done"))},
  manual(){manualBackup()},
  async orph(){try{toast("Recovered: "+await LSB.retryOrphans())}catch(e){toast("Failed: "+e.message)}},
@@ -597,7 +664,7 @@ function cloudSync(){
  const now=Date.now(),connected=new Set(live().map(account=>account.id));
  for(const [id,time] of AB.tried)if(now-time>=300000)AB.tried.delete(id);
  const l=LSB.docs("photos").filter(p=>!p.del&&p.sp==="supabase"&&p.url&&!AB.tried.has(p.id)&&!AB.suspended.has(p.id)&&
-  (p.bs==="pending"&&connected.has(p.cid)||d?.status==="connected"&&d.auto_backup&&p.bs!=="done"&&(!p.cid||connected.has(p.cid))));
+  (interruptedBackups.has(p.id)&&connected.has(p.cid||d?.id)||p.bs==="pending"&&connected.has(p.cid)||d?.status==="connected"&&d.auto_backup&&p.bs!=="done"&&(!p.cid||connected.has(p.cid))));
  if(!l.length)return;
  l.forEach(p=>AB.tried.set(p.id,now));
  return backup(l,{silent:true});
@@ -679,7 +746,7 @@ window.driveCard=()=>{const s=D.st,P=S.photos,done=P.filter(p=>p.sp=="supabase"&
    +(!on?R("Connection",B("connect","Reconnect",d.id),' account-row style="border:0"'):L.length>1&&!d.is_default?R("Account",B("def","Make default",d.id),' account-row style="border:0"'):"")+`</div>`}).join("")
   +R("Add another Google Drive",B("connect","Add"))
   +R("Backup status",`<span class=mu>${done} backed up${only?` · ${only} Drive only`:""}${fail?` · <b style="color:var(--ac2)">${fail} failed</b>`:""}</span>`)
-  +(fail||todo?R(todo?`${todo} not backed up yet`:"",`<span style="display:flex;gap:6px">${fail?B("retry","Retry"):""}${todo?B("all","Back up all"):""}</span>`):"")
+  +(fail||todo?R(todo?`${todo} not backed up yet`:"",`<span style="display:flex;gap:6px">${fail||P.some(p=>p.bs==="pending"||interruptedBackups.has(p.id))?B("retry","Retry"):""}${todo?B("all","Back up all"):""}</span>`):"")
   +(L.some(d=>d.status=="connected")?R("Manual backup",B("manual","Choose files")):"")
   +(LSB.orphans()?R("Pending details",B("orph","Recover")):"");
  return`<div class=gp><div class=tt>Google Drive</div>${h}</div>`};

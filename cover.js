@@ -10,7 +10,7 @@ function editCover(){const has=S.me&&(S.me.cover||S.me.coverId);
  sheet(`<h3 style="margin-top:0">Edit cover</h3><button class=o data-x=lib>Choose from library</button><button class=o data-x=up>Upload from device</button>${has?'<button class=o data-x=rm>Reset to automatic</button>':""}`,async x=>{
   if(x=="rm"){delete S.me.cover;delete S.me.coverId;return commit("Cover reset")}
   if(x=="lib"){const l=S.photos.filter(p=>!isVid(p));if(!l.length)return toast("No photos in your library yet");
-   return sheet(`<h3 style="margin-top:0">Choose a cover</h3><div class=mas>${l.map(p=>`<img src="${T(p)}" data-x="p:${esc(p.id)}" style="opacity:1">`).join("")}</div>`,y=>{S.me.coverId=y.slice(2);delete S.me.cover;commit("Cover updated")})}
+   return sheet(`<h3 style="margin-top:0">Choose a cover</h3><div class="mbgrid cover-picker">${l.map(p=>AlbumCovers.tile(p,"p:"+p.id)).join("")}</div>`,y=>{S.me.coverId=y.slice(2);delete S.me.cover;commit("Cover updated")})}
   if(x=="up"){const inp=document.createElement("input");inp.type="file";inp.accept="image/*";inp.style.cssText="position:fixed;left:-9999px;opacity:0";document.body.append(inp);
    inp.onchange=async()=>{const f=inp.files[0];inp.remove();if(!f)return;try{S.me.cover=await shrink(f);delete S.me.coverId;commit("Cover updated")}catch(e){toast("Couldn't update cover")}};inp.click()}})}
 document.addEventListener("click",e=>{if(e.target.closest("[data-cov]"))editCover()});

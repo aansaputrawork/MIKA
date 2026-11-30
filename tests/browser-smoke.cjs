@@ -229,6 +229,24 @@ async function run() {
     await viewer.waitFor({state:"detached"});
 
     await page.evaluate(()=>{
+      S.photos[0].name="Cover portrait";
+      const button=document.createElement("button");
+      button.dataset.cov="1";button.textContent="Edit test cover";document.body.append(button);
+    });
+    await page.getByRole("button",{name:"Edit test cover"}).click();
+    await page.getByRole("button",{name:"Choose from library"}).click();
+    const cover=page.locator(".cover-picker img").first();
+    const tile=await cover.boundingBox();
+    assert.equal(Math.round(tile.width),Math.round(tile.height));
+    assert.equal(await cover.evaluate(image=>getComputedStyle(image).objectFit),"contain");
+    await page.getByRole("button",{name:"Cover portrait"}).click();
+    await page.locator(".cover-picker").waitFor({state:"detached"});
+    await page.evaluate(()=>AlbumCovers.edit(AlbumCovers.key("category","test"),()=>S.photos));
+    await page.getByRole("button",{name:"Choose from library"}).click();
+    assert.equal(await page.locator(".cover-picker img").first().evaluate(image=>getComputedStyle(image).objectFit),"contain");
+    await page.evaluate(()=>closeS(document.querySelector(".cover-picker").closest(".sheet")));
+    await page.locator(".cover-picker").waitFor({state:"detached"});
+    await page.evaluate(()=>{
       window.batchReads=[];
       window.JSZip=class {
         file(){}
