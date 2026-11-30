@@ -328,7 +328,17 @@ const A={
 document.addEventListener("click",e=>{const b=e.target.closest("[data-dr]");if(b&&A[b.dataset.dr])A[b.dataset.dr](b.dataset.id)});
 
 // ---- Menu Upload: dari perangkat ATAU impor dari Google Drive ----
-window.uploadMenu=()=>{if(!ok())return upload();sheet(`<h3 style="margin-top:0">Upload</h3><button class=o data-x=dev>From this device</button><button class=o data-x=drv>From Google Drive</button>`,x=>{if(x=="dev")upload();else if(x=="drv")D.imp()})};
+window.uploadMenu=()=>{
+ const count=window.UploadQueue?.count()||0,drive=ok();
+ if(!drive&&!count)return upload();
+ sheet(`<h3 style="margin-top:0">Upload</h3><button class=o data-x=dev>From this device</button>
+  ${drive?'<button class=o data-x=drv>From Google Drive</button>':""}
+  ${count?`<button class=o data-x=pending>Pending uploads (${count})</button>`:""}`,choice=>{
+  if(choice==="dev")upload();
+  else if(choice==="drv")D.imp();
+  else if(choice==="pending")UploadQueue.show();
+ });
+};
 // Impor dari Google Drive: file asli disalin ke MIKA Cloud (Supabase); file sumber di Google Drive tidak diubah atau dihapus.
 // ======================= Util bersama (impor + backup otomatis) =======================
 const R2=(()=>{let t=0;return()=>{const n=Date.now();if(n-t<1500||!document.querySelector(".gp"))return;t=n;try{typeof rr=="function"&&rr()}catch(e){}}})();
@@ -349,10 +359,10 @@ const saveRow=async(id,row)=>{if(typeof save=="function")return save(null,id,row
 // o.mode: "supabase" | "both" | "drive"; o.meta: {w,h,dur,created,taken}; o.srcDriveId; o.thumbFallback: async()=>File|null
 async function ingest(f0,o={}){
  const A=await window.claude.use("assets"),m=o.meta||{},mime=f0.type||guessMime(f0.name)||"application/octet-stream";
- const file=new File([f0],f0.name||("file-"+Date.now()),{type:mime,lastModified:f0.lastModified||Date.now()});
+ const file=f0._mikaQueue?f0:new File([f0],f0.name||("file-"+Date.now()),{type:mime,lastModified:f0.lastModified||Date.now()});
  const mode=o.mode||"supabase",L=lib();
- if(window.LQ){if(LQ.max&&file.size>LQ.max)throw E("too_large",`${file.name} exceeds your plan's file size limit`);if(LQ.cap&&L.used+file.size>LQ.cap)throw E("cloud_quota")}
- file._mode=mode;if(mode=="supabase")file._forceSupabase=1;
+ if(window.LQ){if(LQ.max&&file.size>LQ.max)throw E("too_large",`${file.name} exceeds your plan's file size limit`);if(!file._mikaQueue?.job.attempt?.completed&&LQ.cap&&L.used+file.size>LQ.cap)throw E("cloud_quota")}
+ file._mode=mode;if(o.conn!==undefined)file._conn=o.conn;if(mode=="supabase")file._forceSupabase=1;
  let up,tid="",th="";
  up=await A.upload(file,o.prog);
  try{
@@ -364,7 +374,7 @@ async function ingest(f0,o={}){
   if(cat=="Auto"&&mime.startsWith("image/")&&typeof autoCat=="function")try{cat=await autoCat(file)}catch(e){}
   if(cat=="Auto")cat=(typeof CATS!="undefined"&&CATS&&CATS[1])||"Photos";
   const date=isoDate(m.taken)||Date.parse(m.created||"")||f0.lastModified||Date.now();
-  const id="p"+Date.now()+"_"+Math.random().toString(36).slice(2,6);
+  const id=file._mikaPhotoId||"p"+Date.now()+"_"+Math.random().toString(36).slice(2,6);
   const row={name:file.name,url:up.url,th,tid,aid:up.id,up:Date.now(),type:mime,size:up.sizeBytes||file.size,w,h,dur,cat,date,fav:false,hash:"",src_fp:fpOf(f0)};
   if(o.srcDriveId)row.source_drive_id=o.srcDriveId;
   await saveRow(id,row);
@@ -639,25 +649,64 @@ const netOK=()=>{if(!navigator.onLine)return false;if(!cfg().wifi)return true;co
 const idb=(m,k,v)=>new Promise((res,rej)=>{const o=indexedDB.open("mika_ab",1);o.onupgradeneeded=()=>o.result.createObjectStore("h");o.onerror=()=>rej(o.error);
  o.onsuccess=()=>{const t=o.result.transaction("h",m=="get"?"readonly":"readwrite"),s=t.objectStore("h"),r=m=="get"?s.get(k):m=="set"?s.put(v,k):s.delete(k);t.oncomplete=()=>res(r.result);t.onerror=()=>rej(t.error)}});
 const dropShare=f=>{if(f._shareKey)caches.open("mika-share").then(c=>c.delete(f._shareKey)).catch(()=>{})};
-function enqueue(files){const inQ=new Set(AB.q.map(f=>f._shareKey||fpOf(f)));let add=0;
- for(const f of files){if(!isMedia(f))continue;const k=f._shareKey||fpOf(f);if(inQ.has(k)||AB.skip.has(k))continue;inQ.add(k);AB.q.push(f);add++}
- if(add)pump();return add}
-async function pump(){if(AB.run)return;AB.run=true;AB.n=0;AB.bad=0;AB.cap=false;let dfail=0;
- while(AB.q.length){
-  if(!netOK()){AB.msg=cfg().wifi&&navigator.onLine?"Waiting for Wi-Fi…":"Waiting for connection…";break}
-  const f=AB.q[0],u0=D.uf;AB.msg=`Backing up from phone: ${AB.n+1} of ${AB.n+AB.q.length}…`;R2();
-  try{if(f._shareOwner&&((await sb.auth.getSession()).data.session?.user.id!==f._shareOwner||D.uid!==f._shareOwner)){AB.q.shift();continue}if(await isDup(f)){AB.q.shift();dropShare(f);continue}await ingest(f,{mode:dest(),prog:()=>{}});AB.q.shift();AB.n++;dropShare(f)}
-  catch(e){AB.q.shift();
-   if(e.code=="offline"){AB.q.unshift(f);AB.msg="Waiting for connection…";break}
-   if(e.code==="metadata_pending"){AB.skip.add(f._shareKey||fpOf(f));D.orphanWarn();AB.bad++;continue}
-   AB.skip.add(f._shareKey||fpOf(f));AB.bad++;console.warn("MIKA auto backup failed",f.name,e);
-   if(e.code=="cloud_quota"){AB.cap=true;AB.q.length=0;AB.msg="MIKA Cloud storage is full.";break}}
-  dfail+=D.uf-u0;D.uf=u0; // gagal cadangan Drive tercatat di bs="failed"; jangan memunculkan toast "Retry" untuk proses senyap
+let restoredBackups=false;
+async function restoreBackups(){
+ if(restoredBackups)return;
+ const jobs=await UploadQueue.automatic();
+ for(const job of jobs){try{AB.q.push(await UploadQueue.restore(job))}catch(error){console.warn("Queued backup unavailable",error)}}
+ restoredBackups=true;
+}
+async function enqueue(files){
+ const key=f=>f._shareKey||fpOf(f);
+ const inQ=new Set(AB.q.map(key)),fresh=[];
+ for(const file of files){
+  const id=key(file);
+  if(!isMedia(file)||inQ.has(id)||AB.skip.has(id))continue;
+  inQ.add(id);fresh.push(file);
  }
- AB.run=false;if(AB.n||AB.bad)try{await LSB.reload("photos")}catch(e){}
- if(!AB.q.length){AB.msg=AB.cap?AB.msg:(AB.n||AB.bad?`Last run: ${AB.n} backed up${AB.bad?`, ${AB.bad} failed`:""}${dfail?`, ${dfail} not copied to Drive`:""}`:AB.msg);
-  if(AB.n||AB.bad)toast(AB.cap?"MIKA Cloud storage is full. Automatic backup stopped.":`Automatic backup: ${AB.n} file${AB.n==1?"":"s"} backed up${AB.bad?`, ${AB.bad} failed`:""}`)}
- R2()}
+ if(!fresh.length)return 0;
+ const mode=dest(),conn=mode==="both"?D.uploadConnection(""):"";
+ const category=S.prefs?.cat||"Auto";
+ await UploadQueue.prepare(fresh,{mode,conn,category,targetAlbum:null,automatic:true});
+ AB.q.push(...fresh);
+ return fresh.length;
+}
+async function pump(){
+ if(!AB.q.length||AB.run)return;
+ return UploadQueue.run(async()=>{
+  AB.run=true;AB.n=0;AB.bad=0;AB.cap=false;
+  try{
+   while(AB.q.length){
+    if(!netOK()){AB.msg=cfg().wifi&&navigator.onLine?"Waiting for Wi-Fi…":"Waiting for connection…";break}
+    const file=AB.q[0],id=file._mikaPhotoId;
+    const {job,reopened}=file._mikaQueue;
+    AB.msg=`Backing up from phone: ${AB.n+1} of ${AB.n+AB.q.length}…`;R2();
+    try{
+     if((await sb.auth.getSession()).data.session?.user.id!==job.userId)break;
+     if(!await UploadQueue.contains(job)){AB.q.shift();continue}
+     const present=await LSB.hasPhoto(id);
+     const recovered=!present&&reopened&&LSB.orphans()&&await LSB.retryOrphans(id);
+     if(!present&&!recovered&&!await isDup(file))await ingest(file,job.options);
+     await UploadQueue.remove([file]);
+     AB.q.shift();
+     AB.n++;dropShare(file);
+    }catch(error){
+     if(error.code==="offline"){AB.msg="Waiting for connection…";break}
+     if(error.code==="already_uploaded"){
+      await UploadQueue.remove([file]);AB.q.shift();dropShare(file);continue;
+     }
+     AB.q.shift();AB.skip.add(file._shareKey||fpOf(file));AB.bad++;
+     if(error.code==="metadata_pending")D.orphanWarn();
+     else console.warn("MIKA auto backup failed",file.name,error);
+     if(error.code==="cloud_quota"){AB.cap=true;AB.msg="MIKA Cloud storage is full.";break}
+    }
+   }
+  }finally{AB.run=false}
+  if(AB.n||AB.bad)await LSB.reload("photos").catch(()=>{});
+  if(!AB.q.length&&!AB.cap)AB.msg=AB.n||AB.bad?`Last run: ${AB.n} backed up${AB.bad?`, ${AB.bad} pending`:""}`:"";
+  R2();
+ },{silent:true});
+}
 let sharePrompt=false;
 async function shareIntake(){
  if(sharePrompt||!D.uid||!window.caches||!(await caches.has("mika-share")))return;
@@ -671,7 +720,7 @@ async function shareIntake(){
   if(D.uid!==owner||(await sb.auth.getSession()).data.session?.user.id!==owner)return;
   const fs=[];
   for(const k of pending){try{const r=await c.match(k);if(!r)continue;const claimed=r.headers.get("X-Owner");if(claimed&&claimed!==owner)continue;const b=await r.blob();if(D.uid!==owner)return;if(!claimed){const h=new Headers(r.headers);h.set("X-Owner",owner);await c.put(k,new Response(b,{headers:h}))}fs.push(Object.assign(new File([b],decodeURIComponent(r.headers.get("X-Name")||"shared"),{type:b.type||r.headers.get("Content-Type")||"",lastModified:+r.headers.get("X-Mod")||Date.now()}),{_shareKey:k.url,_shareOwner:owner}))}catch(e){console.warn("Shared file intake failed",e)}}
-  if(D.uid===owner&&fs.length){const n=enqueue(fs);if(n)toast("Backing up "+n+" shared files…")}
+  if(D.uid===owner&&fs.length){const n=await enqueue(fs);if(n)toast("Backing up "+n+" shared files…")}
  }finally{sharePrompt=false}
 }
 async function dirPerm(h,ask){const o={mode:"read"};if(await h.queryPermission(o)=="granted")return true;return ask&&await h.requestPermission(o)=="granted"}
@@ -681,7 +730,7 @@ async function scanFolder(ask){const c=cfg();if(!c.dev||!window.showDirectoryPic
  if(!await dirPerm(h,ask)){if(AB.perm!="needed"){AB.perm="needed";toast("Automatic backup needs permission to read your folder.",{l:"Allow",f:()=>A.abresume()});R2()}return}
  AB.perm="";const ents=[];await walk(h,ents);const fs=[];
  for(const e of ents){try{const f=await e.getFile();if(!c.since||f.lastModified>c.since)fs.push(f)}catch(_){}}
- const n=enqueue(fs);if(n&&!AB.run)AB.msg=`Found ${n} new file${n==1?"":"s"}`}
+ const n=await enqueue(fs);if(n&&!AB.run)AB.msg=`Found ${n} new file${n==1?"":"s"}`}
 function cloudSync(){
  const d=dflt();
  if(D.busy||D.importing||AB.run||!netOK())return;
@@ -713,7 +762,7 @@ async function galSync(manual){
  else if(n)toast(`${n} photo${n==1?"":"s"} saved to your phone gallery`)}
 let tk=false;
 async function tick(){if(tk||document.hidden||!D.uid||!D.st||!LSB.loaded("photos"))return;tk=true;
- try{if(D.st?.err==="offline"&&navigator.onLine)await D.refresh();await shareIntake();await cloudSync();await scanFolder(false);if(cfg().gal)await galSync(false)}catch(e){console.warn("MIKA auto backup",e)}finally{tk=false}}
+ try{if(D.st?.err==="offline"&&navigator.onLine)await D.refresh();await cloudSync();await restoreBackups();await shareIntake();await scanFolder(false);await pump();if(cfg().gal)await galSync(false)}catch(e){console.warn("MIKA auto backup",e)}finally{tk=false}}
 D.tick=tick;
 D.requestBackup=()=>setTimeout(()=>cloudSync(),500);
 setInterval(tick,60000);["visibilitychange","online","focus"].forEach(ev=>addEventListener(ev,()=>setTimeout(tick,800)));
@@ -729,6 +778,7 @@ Object.assign(A,{
  async abresume(){try{await scanFolder(true);RF()}catch(e){toast("Failed: "+e.message)}},
  abwifi(){setCfg({wifi:!cfg().wifi});RF()},
  abdest(){setCfg({dest:cfg().dest=="both"?"supabase":"both"});RF()},
+ pendingUploads(){UploadQueue.show()},
  syncFolders(id){chooseSyncFolders(id)},
  syncNow(id){D.catAll(id)},
  galall(){galSync(true)},
@@ -747,6 +797,7 @@ const abRows=()=>{const c=cfg(),sup=!!window.showDirectoryPicker,B=(k,t)=>`<butt
   h+=Rw("Save new photos to gallery",B("galauto",c.gal?"On":"Off"))}
  if(!sup)h+=`<p class=mu style="font-size:12px;margin:4px 0 0">Photos shared from your gallery (Share → MIKA) are backed up automatically once MIKA is installed.</p>`;
  if(AB.msg)h+=Rw("Status",`<span class=mu style="text-align:right">${esc(AB.msg)}</span>`);
+ if(window.UploadQueue?.count())h+=Rw("Pending uploads",B("pendingUploads","Resume"));
  return h};
 window.backupSettingsRows=abRows;
 window.driveCard=()=>{const s=D.st,P=S.photos,done=P.filter(p=>p.sp=="supabase"&&p.bs=="done").length,fail=P.filter(p=>p.bs=="failed").length,todo=P.filter(p=>p.sp=="supabase"&&p.bs!="done").length,only=P.filter(p=>p.sp=="drive").length,L=drives();

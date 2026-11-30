@@ -322,8 +322,61 @@ async function run() {
     await page.evaluate(()=>{S.view="me";S.profileSection="drive";render()});
     assert.equal(await page.locator('[data-dr="syncFolders"]').textContent(),"1 selected");
     assert.equal(await page.locator('[data-dr="syncNow"]').count(),1);
+    await page.evaluate(()=>{
+      window.netOK=()=>true;
+      window.lSuffix=()=>"";
+      window.lAct=()=>null;
+      assets.upload=async(file,_,signal)=>{
+        const attempt={scope:JSON.stringify(["test","both","drive"]),key:"test/queued-original",tusUrl:"https://test.invalid/session",started:true,drive:{}};
+        await file._mikaQueue.checkpoint(attempt);
+        window.interruptedId=file._mikaPhotoId;
+        return new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}));
+      };
+      upload([new File(["original"],"queued.jpg",{type:"image/jpeg",lastModified:42})],{mode:"both",conn:"drive",category:"Nature"});
+    });
+    await page.locator(".sheet #go").click();
+    await page.waitForFunction(()=>window.interruptedId);
+    const queuedId=await page.evaluate(()=>interruptedId);
+    await page.reload();
+    await page.waitForFunction(()=>S.ready&&UploadQueue.count()===1);
+    assert.deepEqual(await page.evaluate(async()=>{
+      await UploadQueue.init("other-account",rr);
+      const other=UploadQueue.count();
+      const project=LUMEN_CONFIG.SUPABASE_URL;
+      LUMEN_CONFIG.SUPABASE_URL="https://other-project.invalid";
+      await UploadQueue.init("test",rr);
+      const otherProject=UploadQueue.count();
+      LUMEN_CONFIG.SUPABASE_URL=project;
+      await UploadQueue.init("test",rr);
+      return [other,otherProject,UploadQueue.count()];
+    }),[0,0,1]);
+    await page.evaluate(()=>{
+      window.netOK=()=>true;
+      window.lSuffix=()=>"";
+      window.lAct=()=>null;
+      window.fpOf=async()=>"";
+      LSB.hasPhoto=async()=>false;
+      window.completedWrites=[];
+      db.doc=()=>({collection:()=>({doc:id=>({set:async row=>completedWrites.push({id,row})})})});
+      assets.upload=async file=>{
+        if(file._th)return {id:"thumb",url:""};
+        window.resumed={id:file._mikaPhotoId,mode:file._mode,conn:file._conn,key:file._mikaQueue.job.attempt.key,url:file._mikaQueue.job.attempt.tusUrl,text:await file.text()};
+        return {id:file._mikaQueue.job.attempt.key,url:"",sizeBytes:file.size};
+      };
+      UploadQueue.show();
+    });
+    await page.getByRole("button",{name:"queued.jpg · Resume"}).click();
+    await page.locator(".sheet #go").click();
+    await page.waitForFunction(()=>UploadQueue.count()===0&&window.completedWrites.length===1);
+    assert.deepEqual(await page.evaluate(()=>resumed),{
+      id:queuedId,mode:"both",conn:"drive",key:"test/queued-original",url:"https://test.invalid/session",text:"original"
+    });
+    assert.equal(await page.evaluate(()=>completedWrites[0].id),queuedId);
+    await page.reload();
+    await page.waitForFunction(()=>S.ready&&LDrive.uid==="test");
+    assert.equal(await page.evaluate(()=>UploadQueue.count()),0);
     assert.deepEqual(errors, []);
-    console.log("Browser smoke passed for calendar, viewer, People, Drive thumbnails, Trash recovery, upload and download controls, and selected-folder sync.");
+    console.log("Browser smoke passed for calendar, viewer, People, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
   } finally {
     await browser?.close();
     server.close();

@@ -172,7 +172,7 @@ const tusUp=(key,f,onProgress,signal,attempt)=>new Promise(res=>{
  sb.auth.getSession().then(({data:{session:s}})=>{
   if(!s||!key.startsWith(s.user.id+"/"))throw new Error("Invalid upload owner");
   if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
-  let timer,finished=false,resumeError;
+  let timer,finished=false,resumeError,savedUrl=attempt.tusUrl;
   const finish=error=>{
    if(finished)return;
    finished=true;
@@ -203,7 +203,14 @@ const tusUp=(key,f,onProgress,signal,attempt)=>new Promise(res=>{
    fingerprint:async()=>JSON.stringify(["mika-tus-v2",s.user.id,key,f.name,f.type,f.size,f.lastModified]),
    metadata:{bucketName:"photos",objectName:key,contentType:f.type||"application/octet-stream",cacheControl:"3600"},
    onUploadUrlAvailable:()=>{attempt.tusUrl=u.url},
-   onBeforeRequest:reset,
+   onBeforeRequest:async()=>{
+    reset();
+    if(attempt.tusUrl&&attempt.tusUrl!==savedUrl){
+     await f._mikaQueue?.checkpoint(attempt);
+     savedUrl=attempt.tusUrl;
+    }
+    if(finished)throw new DOMException("Upload stopped","AbortError");
+   },
    onAfterResponse:(request,response)=>{
     if(request.getMethod()!=="HEAD")return;
     const status=response.getStatus();
@@ -215,7 +222,7 @@ const tusUp=(key,f,onProgress,signal,attempt)=>new Promise(res=>{
     if(status<200||status>=300){
      resumeError=Object.assign(new Error(status===404||status===410
       ?"The upload session expired. Select the file again to start a new upload."
-      :"Couldn't resume the upload. Try signing in again."),{status});
+      :"Couldn't resume the upload. Try signing in again."),{status,code:status===404||status===410?"upload_expired":undefined});
      throw resumeError;
     }
     resumeError=null;
@@ -235,7 +242,7 @@ const tusUp=(key,f,onProgress,signal,attempt)=>new Promise(res=>{
   signal?.addEventListener("abort",abort,{once:true});
   addEventListener("offline",offline,{once:true});
   reset();
-  (attempt.tusUrl?Promise.resolve([]):u.findPreviousUploads()).then(history=>{
+  (attempt.tusUrl||attempt.skipTusHistory?Promise.resolve([]):u.findPreviousUploads()).then(history=>{
    if(finished)return;
    const previous=history.find(entry=>entry.metadata?.objectName===key&&entry.metadata?.bucketName==="photos"&&entry.size===f.size);
    if(previous)u.resumeFromPreviousUpload(previous);
@@ -321,15 +328,18 @@ const AS={
   const selected=f._conn??window.LUMEN_DRIVE??"";
   const conn=mode==="supabase"?"":window.LDrive?.uploadConnection?.(selected)||selected;
   const keyByMode=JSON.stringify([owner,mode,conn]);
-  const previous=uploads.get(f);
+  const previous=uploads.get(f)||f._mikaQueue?.job.attempt;
   const attempt=previous?.scope===keyByMode?previous:{scope:keyByMode,drive:{}};
   uploads.set(f,attempt);
   if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
 
   if(mode==="drive"){
-   const did=attempt.completed||await LDrive.up(f,onProgress,{signal,conn,attempt:attempt.drive});
+   const did=attempt.completed||await LDrive.up(f,onProgress,{
+    signal,conn,attempt:attempt.drive,remember:()=>f._mikaQueue?.checkpoint(attempt),
+   });
    await checkOwner();
    attempt.completed=did;
+   await f._mikaQueue?.checkpoint(attempt);
    META.set(did,{prov:"drive",did,bs:"done",cid:attempt.drive.conn,sha256});
    return{id:did,url:"",sizeBytes:f.size};
   }
@@ -343,6 +353,7 @@ const AS={
   if(!attempt.completed){
    const interrupted=attempt.started;
    attempt.started=true;
+   await f._mikaQueue?.checkpoint(attempt);
    const transfer=()=>big?tusUp(key,f,onProgress,signal,attempt):xhrUp(key,f,onProgress,signal);
    const {error}=await transfer();
    if(error){
@@ -351,7 +362,16 @@ const AS={
     const status=error.status??error.originalResponse?.getStatus();
     if(status!==409&&!interrupted)throw error;
     const existing=await storedObject(bucket,key);
-    if(!existing)throw error;
+    if(!existing){
+     if(error.code==="upload_expired"&&f._mikaQueue){
+      delete attempt.tusUrl;
+      delete attempt.tusReported;
+      attempt.skipTusHistory=true;
+      await f._mikaQueue.checkpoint(attempt);
+      throw new Error("The upload session expired. Retry to send the queued file again.");
+     }
+     throw error;
+    }
     let matches;
     // The original TUS key is shared by files with the same name, size and date.
     if(big&&!attempt.unique)matches=await matchesStoredFile(bucket,key,existing,f,sha256,signal);
@@ -371,11 +391,13 @@ const AS={
      attempt.unique=true;
      delete attempt.tusUrl;
      delete attempt.tusReported;
+     await f._mikaQueue?.checkpoint(attempt);
      const retry=await transfer();
      if(retry.error)throw retry.error;
     }
    }
    attempt.completed=key;
+   await f._mikaQueue?.checkpoint(attempt);
   }
   await checkOwner();
   let url="";
@@ -397,11 +419,19 @@ const AS={
 const DL={save:async({filename,data,album})=>window.LDL?LDL.save(data,filename,{album}):(()=>{const a=document.createElement("a"),u=URL.createObjectURL(data);a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);return{kind:"saved",msg:"Saved to Downloads"}})()}; // jalur sebenarnya ada di download.js
 window.claude={use:async n=>{const s=await ses();if(n=="user")return{id:async()=>s.user.id,me:async()=>({name:s.user.user_metadata?.name||"",email:s.user.email})};return{db:DB,assets:AS,downloads:DL}[n]||null}};
 window.LSB={async freshMediaURL(p){const owner=uid,key=p.aid;if(!owner||typeof key!=="string"||!key.startsWith(owner+"/"))throw new Error("Invalid media path");const {data,error}=await sb.storage.from("photos").createSignedUrl(key,3600);if(error)throw error;if(uid!==owner)throw new Error("Account changed");if(!data?.signedUrl)throw new Error("Media URL unavailable");signedCache.set(key,{url:data.signedUrl,expires:Date.now()+3600000});p.url=data.signedUrl;return p.url},reload:n=>load(n),loaded:n=>!!R[n],docs:n=>(R[n]||[]).map(r=>({...r.doc,id:r.id})),meta:(k,v)=>META.set(k,v),orphans:()=>orph().length,
- async retryOrphans(){
+ async hasPhoto(id){
+  const owner=uid;
+  if(!owner)throw new Error("Authentication required");
+  const {data,error}=await sb.from("photos").select("id").eq("user_id",owner).eq("id",id).maybeSingle();
+  if(error)throw error;
+  if(uid!==owner)throw new Error("Account changed");
+  return !!data;
+ },
+ async retryOrphans(id){
   const owner=uid;
   if(!owner)throw new Error("Authentication required");
   let recovered=0;
-  for(const row of orph()){
+  for(const row of orph().filter(row=>!id||row.id===id)){
    if(uid!==owner)throw new Error("Account changed");
    const {error}=await sb.from("photos").insert(row);
    if(error){
