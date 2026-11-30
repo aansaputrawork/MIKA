@@ -224,6 +224,7 @@ const tusUp=(key,f,onProgress,signal,attempt)=>new Promise(res=>{
    },
    onShouldRetry:error=>{
     const status=resumeError?.status??error.originalResponse?.getStatus()??0;
+    if(status===409&&error.originalRequest?.getMethod()==="POST")return false;
     return navigator.onLine&&(status<400||status>=500||[409,423,429].includes(status));
    },
    onProgress:(sent,total)=>{reset();report(sent,total)},
@@ -282,6 +283,23 @@ const xhrUp=(key,f,onProgress,signal)=>new Promise(resolve=>{
 
 const off=()=>Object.assign(new Error("You're offline. Check your connection and try again."),{code:"offline"});
 
+const MAX_HASH_BYTES=32*1024*1024;
+const digest=async buffer=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",buffer)),byte=>byte.toString(16).padStart(2,"0")).join("");
+async function storedObject(bucket,key){
+ const slash=key.lastIndexOf("/"),name=key.slice(slash+1);
+ const result=await bucket.list(key.slice(0,slash),{search:name,limit:100}).catch(()=>null);
+ return result?.error?null:result?.data?.find(object=>object.name===name);
+}
+async function matchesStoredFile(bucket,key,object,file,sha256,signal){
+ if(!sha256||Number(object.metadata?.size)!==file.size)return false;
+ const {data,error}=await bucket.createSignedUrl(key,60);
+ if(error)throw error;
+ if(!data?.signedUrl)throw new Error("Couldn't verify the existing cloud file.");
+ const response=await fetch(data.signedUrl,{signal});
+ if(!response.ok)throw new Error("Couldn't verify the existing cloud file.");
+ const bytes=await response.arrayBuffer();
+ return bytes.byteLength===file.size&&await digest(bytes)===sha256;
+}
 const uploads=new WeakMap();
 const AS={
  async upload(f,onProgress,signal){
@@ -293,8 +311,8 @@ const AS={
   await checkOwner();
   // Bound memory use: WebCrypto digest requires a complete buffer.
   let sha256="";
-  if(!f._th&&f.size<=32*1024*1024&&globalThis.crypto?.subtle){
-   try{const digest=await crypto.subtle.digest("SHA-256",await f.arrayBuffer());sha256=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")}catch(e){console.warn("Media checksum unavailable",e)}
+  if(!f._th&&f.size<=MAX_HASH_BYTES&&globalThis.crypto?.subtle){
+   try{sha256=await digest(await f.arrayBuffer())}catch(e){console.warn("Media checksum unavailable",e)}
   }
   await checkOwner();
 
@@ -317,20 +335,45 @@ const AS={
   }
 
   const big=!f._th&&f.size>BIG&&window.tus;
-  const key=attempt.key||=`${owner}/${f._th?"thumbs/":""}${big?f.lastModified+"_"+f.size:Date.now()+"_"+Math.random().toString(36).slice(2,7)}_${f.name.replace(/[^\w.-]/g,"_")}`;
+  const directory=`${owner}/${f._th?"thumbs/":""}`;
+  const filename=f.name.replace(/[^\w.-]/g,"_");
+  const freshKey=()=>directory+(globalThis.crypto?.randomUUID?.()||Date.now()+"_"+Math.random().toString(36).slice(2))+"_"+filename;
+  let key=attempt.key||=(big?`${directory}${f.lastModified}_${f.size}_${filename}`:freshKey());
   const bucket=sb.storage.from("photos");
   if(!attempt.completed){
    const interrupted=attempt.started;
    attempt.started=true;
-   const result=big?await tusUp(key,f,onProgress,signal,attempt):await xhrUp(key,f,onProgress,signal);
-   if(result.error){
+   const transfer=()=>big?tusUp(key,f,onProgress,signal,attempt):xhrUp(key,f,onProgress,signal);
+   const {error}=await transfer();
+   if(error){
     if(signal?.aborted)throw signal.reason||new DOMException("Transfer stopped","AbortError");
     if(!navigator.onLine)throw off();
-    // A previous request can have committed even if its response was lost.
-    if(!interrupted)throw result.error;
-    const slash=key.lastIndexOf("/"),name=key.slice(slash+1);
-    const info=await bucket.list(key.slice(0,slash),{search:name,limit:100}).catch(()=>null);
-    if(info?.error||!info?.data?.some(object=>object.name===name&&Number(object.metadata?.size)===f.size))throw result.error;
+    const status=error.status??error.originalResponse?.getStatus();
+    if(status!==409&&!interrupted)throw error;
+    const existing=await storedObject(bucket,key);
+    if(!existing)throw error;
+    let matches;
+    // The original TUS key is shared by files with the same name, size and date.
+    if(big&&!attempt.unique)matches=await matchesStoredFile(bucket,key,existing,f,sha256,signal);
+    else matches=interrupted&&Number(existing.metadata?.size)===f.size;
+    if(matches){
+     await checkOwner();
+     const {data:rows,error:lookup}=await sb.from("photos").select("id,deleted_at")
+      .eq("user_id",owner).eq("storage_path",key).limit(1);
+     if(lookup)throw lookup;
+     if(rows?.length)throw Object.assign(new Error(rows[0].deleted_at
+      ?"This file is in Recently Deleted. Recover it to use it again."
+      :"This file is already in your MIKA library."),{code:"already_uploaded"});
+    }else{
+     if(status!==409)throw error;
+     // A different object at this location must keep its original bytes.
+     key=attempt.key=freshKey();
+     attempt.unique=true;
+     delete attempt.tusUrl;
+     delete attempt.tusReported;
+     const retry=await transfer();
+     if(retry.error)throw retry.error;
+    }
    }
    attempt.completed=key;
   }

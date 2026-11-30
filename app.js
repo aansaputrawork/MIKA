@@ -533,7 +533,7 @@ function upload(pre,options=null){
    dismiss.hidden=true;controls.hidden=false;button.disabled=true;button.textContent="Uploading…";
    s.querySelectorAll("select").forEach(element=>{element.disabled=true});
    state="running";
-   let done=0,pending=0,lastFailure="";
+   let done=0,pending=0,existing=0,lastFailure="",existingMessage="";
    for(const [index,file] of fs.entries()){
     if(!await wait())break;
     if(mode!=="drive"&&[...S.photos,...S.trash].reduce((sum,p)=>sum+(p.sp==="drive"?0:p.size),0)+file.size>((window.LQ&&LQ.cap)||5e9)){toast("Storage is full");break}
@@ -582,6 +582,9 @@ function upload(pre,options=null){
      if(error.code==="metadata_pending"){
       pending++;
       if(status)status.textContent="File uploaded · details pending";
+     }else if(error.code==="already_uploaded"){
+      existing++;existingMessage=error.message;
+      if(status)status.textContent=existingMessage;
      }else{
       LDrive.ff.push(file);
       lastFailure=error.code==="offline"?"Connection lost · Retry to continue":String(error.message||"Upload failed");
@@ -599,7 +602,8 @@ function upload(pre,options=null){
     }
    }catch(_){}
    if(pending&&!LDrive.ff.length)LDrive.orphanWarn();
-   else toast(`${stopped?"Upload cancelled · ":""}Uploaded ${done}${lSuffix()}${lastFailure?" · "+esc(lastFailure):""}`,lAct());
+   else if(existing===1&&!done&&!LDrive.ff.length)toast(esc(existingMessage));
+   else toast(`${stopped?"Upload cancelled · ":""}Uploaded ${done}${existing?" · "+existing+" already saved":""}${lSuffix()}${lastFailure?" · "+esc(lastFailure):""}`,lAct());
    close();
   };
  };inp.onchange=()=>{const files=[...inp.files];inp.remove();run(files)};if(pre){inp.remove();run(pre)}else inp.click();

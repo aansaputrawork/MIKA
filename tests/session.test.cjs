@@ -200,3 +200,77 @@ test("large cloud uploads show live progress and keep their TUS session across r
   assert.equal(instances[1].options.uploadUrl,uploadUrl);
   assert.equal(result.id,"owner/42_18874368_video.mp4");
 });
+
+async function conflictingUpload({same=true, referenced=false, deleted=false}={}){
+  const {webcrypto:crypto}=require("node:crypto");
+  const file=new File([new Uint8Array(7*1024*1024)],"photo.jpg",{type:"image/jpeg",lastModified:42});
+  const key="owner/42_7340032_photo.jpg", paths=[];
+  class TusUpload {
+    constructor(_,options){this.options=options}
+    async findPreviousUploads(){return []}
+    async abort(){}
+    start(){
+      const {metadata,onError,onSuccess}=this.options;
+      paths.push(metadata.objectName);
+      if(metadata.objectName===key){
+        const conflict={originalRequest:{getMethod:()=>"POST"},originalResponse:{getStatus:()=>409}};
+        assert.equal(this.options.onShouldRetry(conflict),false);
+        onError(conflict);
+      }else onSuccess();
+    }
+  }
+  const tus={Upload:TusUpload};
+  const window={tus,LUMEN_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
+  const client={
+    auth:{getSession:async()=>response(session("owner")),onAuthStateChange(){}},
+    storage:{from:()=>({
+      list:async()=>({data:[{name:key.split("/").at(-1),metadata:{size:file.size}}]}),
+      createSignedUrl:async()=>({data:{signedUrl:"https://test.invalid/cloud-file"}}),
+    })},
+    from(table){
+      assert.equal(table,"photos");
+      return {
+        select(){return this},
+        eq(field,value){assert.equal(value,{user_id:"owner",storage_path:key}[field]);return this},
+        async limit(){return {data:referenced?[{id:"saved",deleted_at:deleted?"2026-01-01":null}]:[]}},
+      };
+    },
+  };
+  vm.runInNewContext(source,{
+    window,tus,URL,crypto,supabase:{createClient:()=>client},
+    fetch:async()=>{
+      const bytes=await file.arrayBuffer();
+      if(!same)new Uint8Array(bytes)[0]=1;
+      return {ok:true,arrayBuffer:async()=>bytes};
+    },
+    navigator:{onLine:true},setTimeout,clearTimeout,addEventListener(){},removeEventListener(){},
+  });
+  const assets=await window.claude.use("assets");
+  return {upload:()=>assets.upload(file),paths,key};
+}
+
+test("a 409 reuses a byte-identical cloud object that has no library record", async ()=>{
+  const {upload,paths,key}=await conflictingUpload();
+  assert.equal((await upload()).id,key);
+  assert.deepEqual(paths,[key]);
+});
+
+test("a 409 reports an existing or deleted library entry without another transfer", async ()=>{
+  for(const deleted of [false,true]){
+    const {upload,paths,key}=await conflictingUpload({referenced:true,deleted});
+    await assert.rejects(upload(),{
+      code:"already_uploaded",
+      message:deleted?/Recently Deleted/:/already in your MIKA library/,
+    });
+    assert.deepEqual(paths,[key]);
+  }
+});
+
+test("same name, size and date with different bytes gets a new key", async ()=>{
+  const {upload,paths,key}=await conflictingUpload({same:false});
+  const uploaded=await upload();
+  assert.equal(paths.length,2);
+  assert.equal(paths[0],key);
+  assert.notEqual(paths[1],key);
+  assert.equal(uploaded.id,paths[1]);
+});
