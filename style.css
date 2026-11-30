@@ -395,3 +395,5 @@ html.tt *,html.tt *::before,html.tt *::after{transition:background-color .5s var
 .lprog.interactive{pointer-events:auto}
 .lp-controls:not([hidden]),.upload-controls:not([hidden]){display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
 [data-sync-list] input[type=checkbox]{width:auto;margin-left:12px;flex:none}
+
+body:has(.lprog.in:not(.download-progress):not(.out)) .download-progress{bottom:calc(148px + env(safe-area-inset-bottom,0px))}

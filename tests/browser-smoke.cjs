@@ -198,6 +198,59 @@ async function run() {
     await page.locator("[data-upload-cancel]").waitFor({state:"detached"});
     assert.equal(await page.evaluate(()=>trashWrites.filter(write=>write.row.aid==="original").length),1);
 
+    await page.evaluate(()=>{
+      window.downloadAttempts=0;
+      window.downloadSaves=0;
+      window.getBlob=(_, {signal})=>new Promise((resolve,reject)=>{
+        downloadAttempts++;
+        signal.addEventListener("abort",()=>reject(signal.reason),{once:true});
+        window.finishDownload=()=>resolve(new Blob(["data"],{type:"image/jpeg"}));
+      });
+      window.LDL.save=async()=>{
+        downloadSaves++;
+        return {kind:"saved",msg:"Saved to Downloads"};
+      };
+      LViewer(S.photos[0].id,[S.photos[0]]);
+    });
+    await page.locator(".pv [data-d]").click();
+    await page.waitForFunction(()=>downloadAttempts===1);
+    const downloadCard=page.locator(".download-progress");
+    await downloadCard.getByRole("button",{name:"Pause"}).click();
+    await downloadCard.getByRole("button",{name:"Resume"}).click();
+    await page.waitForFunction(()=>downloadAttempts===2);
+    await page.evaluate(()=>finishDownload());
+    await page.waitForFunction(()=>downloadSaves===1);
+    await page.locator(".pv [data-d]").click();
+    await page.waitForFunction(()=>downloadAttempts===3);
+    await downloadCard.getByRole("button",{name:"Cancel"}).click();
+    await page.waitForFunction(()=>document.querySelector(".download-progress .lp-t")?.textContent==="Download cancelled");
+    assert.equal(await page.evaluate(()=>downloadSaves),1);
+    await page.locator(".pv [data-c]").click();
+    await viewer.waitFor({state:"detached"});
+
+    await page.evaluate(()=>{
+      window.batchReads=[];
+      window.JSZip=class {
+        file(){}
+        async generateAsync(){return new Blob(["archive"],{type:"application/zip"})}
+      };
+      window.getBlob=(photo,{signal})=>{
+        batchReads.push(photo.id);
+        if(photo.id==="batch-first")return Promise.resolve(new Blob(["first"]));
+        return new Promise((resolve,reject)=>{
+          signal.addEventListener("abort",()=>reject(signal.reason),{once:true});
+          window.finishBatch=()=>resolve(new Blob(["second"]));
+        });
+      };
+      dlPhotos([{id:"batch-first",name:"first.jpg"},{id:"batch-second",name:"second.jpg"}]);
+    });
+    await page.waitForFunction(()=>batchReads.length===2);
+    await downloadCard.getByRole("button",{name:"Pause"}).click();
+    await downloadCard.getByRole("button",{name:"Resume"}).click();
+    await page.waitForFunction(()=>batchReads.length===3);
+    assert.deepEqual(await page.evaluate(()=>batchReads),["batch-first","batch-second","batch-second"]);
+    await page.evaluate(()=>finishBatch());
+    await page.waitForFunction(()=>downloadSaves===2);
     await page.evaluate(() => {
       window.sb={auth:{getSession:async()=>({data:{session:{access_token:"test",user:{id:"test"}}}})}};
       window.LSB={docs:()=>[],orphans:()=>0,loaded:()=>true,reload:async()=>[]};
@@ -236,7 +289,7 @@ async function run() {
     releaseFolder?.();
     await page.waitForFunction(()=>document.querySelector(".lp-t")?.textContent==="Drive sync cancelled");
     assert.deepEqual(errors, []);
-    console.log("Browser smoke passed for calendar, viewer, People, Drive thumbnails, Trash recovery, upload controls and selected-folder sync.");
+    console.log("Browser smoke passed for calendar, viewer, People, Drive thumbnails, Trash recovery, upload and download controls, and selected-folder sync.");
   } finally {
     await browser?.close();
     server.close();

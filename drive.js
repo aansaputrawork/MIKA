@@ -72,7 +72,43 @@ const drives=()=>{const s=D.st;if(!s)return[];if(s.drives)return s.drives;return
 const live=()=>drives().filter(d=>d.status=="connected"),ok=()=>live().length>0,dflt=()=>drives().find(d=>d.is_default)||drives()[0];
 D.uploadConnection=id=>id||dflt()?.id||"";
 const dr=id=>drives().find(d=>d.id==id)||dflt();
-window.getBlob=async p=>{if(p.sp=="drive"){const cid=p.gconn||p.cid||p.drive_conn_id||"";const fid=p.aid||p.gid||p.source_drive_id;if(!fid)throw E("error","Google Drive file ID is missing");const r=await raw("import_download",{conn_id:cid,file_id:fid});if(!r.ok){const j=await r.json().catch(()=>({}));throw E(j.code||"error",j.message||"Couldn't download this file from Google Drive")}const blob=await r.blob();if(!blob.size)throw E("error","Google Drive returned an empty file");return blob}let r=await fetch(p.url);if([400,401,403].includes(r.status)&&window.LSB?.freshMediaURL){r=await fetch(await LSB.freshMediaURL(p))}if(!r.ok)throw E("error","Couldn't read the file from MIKA Cloud ("+r.status+")");return r.blob()};
+window.getBlob=async (p,{signal,onProgress}={})=>{
+ let response;
+ if(p.sp==="drive"){
+  const cid=p.gconn||p.cid||p.drive_conn_id||"",fid=p.aid||p.gid||p.source_drive_id;
+  if(!fid)throw E("error","Google Drive file ID is missing");
+  response=await raw("import_download",{conn_id:cid,file_id:fid},signal);
+  if(!response.ok){
+   const error=await response.json().catch(()=>({}));
+   throw E(error.code||"error",error.message||"Couldn't download this file from Google Drive");
+  }
+ }else{
+  const {freshMediaURL}=window.LSB||{};
+  const url=p.url||(freshMediaURL?await freshMediaURL(p):"");
+  if(!url)throw E("error","MIKA Cloud file URL is unavailable");
+  response=await fetch(url,{signal});
+  if([400,401,403].includes(response.status)&&freshMediaURL&&!signal?.aborted){
+   response=await fetch(await freshMediaURL(p),{signal});
+  }
+  if(!response.ok)throw E("error","Couldn't read the file from MIKA Cloud ("+response.status+")");
+ }
+ let blob;
+ if(onProgress&&response.body){
+  const reader=response.body.getReader(),chunks=[];
+  const total=Number(response.headers.get("content-length"))||Number(p.size)||0;
+  let loaded=0;
+  try{
+   for(;;){
+    const {value,done}=await reader.read();
+    if(done)break;
+    chunks.push(value);loaded+=value.byteLength;onProgress(loaded,total);
+   }
+  }finally{reader.releaseLock()}
+  blob=new Blob(chunks,{type:response.headers.get("content-type")||p.type||""});
+ }else blob=await response.blob();
+ if(!blob.size)throw E("error","The download returned an empty file");
+ return blob;
+};
 // URL yang bisa diputar <video>. Video di Supabase: signed URL biasa. Video yang hanya ada di Google Drive: URL stream bertanda tangan
 // dari Edge Function (mendukung Range, jadi bisa seek). Di-cache sampai mendekati kedaluwarsa (6 jam).
 const VS={};

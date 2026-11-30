@@ -398,7 +398,7 @@ window.LViewer=function(id,list,srcEl,opts={}){
   if(on&&!reduce()){const b=v.querySelector("[data-f]"),r=document.createElement("i");r.className="hring";b.append(r);setTimeout(()=>r.remove(),700)}
   toast(on?"Added to Favorites":"Removed from Favorites");
   try{await save(null,p.id,{...p},"photos")}catch(_){p.fav=!on;info()}};
- v.querySelector("[data-d]").onclick=async()=>{const p=cur();toast("Preparing\u2026");try{await dlSave(fname(p),await getBlob(p))}catch(e){toast("Couldn't download: "+(e&&e.message||"unknown error"))}};
+ v.querySelector("[data-d]").onclick=()=>dlPhotos([cur()]);
  const shareButton=v.querySelector("[data-s]");
  if(shareButton)shareButton.onclick=async()=>{const p=cur();if(/^data:/.test(p.url))return toast("Sharing isn't available for sample photos");
   try{const b=await getBlob(p),name=fname(p),file=new File([b],name,{type:b.type||p.type||"application/octet-stream"});if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({title:p.name,files:[file]});return}

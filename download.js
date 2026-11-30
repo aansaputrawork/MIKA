@@ -66,7 +66,7 @@ L.save=async(blob,name,o={})=>{
 // Banyak file sekaligus. Mengembalikan null bila platform ini lebih baik memakai ZIP (desktop/Android).
 L.canMany=()=>NAT()||IOS;
 L.saveMany=async(items,o={})=>{ // items: [{blob,name,album?}]
- if(NAT()){let n=0;for(const it of items){const r=await L.save(it.blob,it.name,{album:it.album||o.album});if(r.kind=="saved")n++}return{kind:"saved",msg:`Saved ${n} file${n==1?"":"s"}${L.hasGallery()?" to your gallery":""}`}}
+ if(NAT()){let n=0;for(const it of items){await o.beforeSave?.();const r=await L.save(it.blob,it.name,{album:it.album||o.album});if(r.kind=="saved")n++}return{kind:"saved",msg:`Saved ${n} file${n==1?"":"s"}${L.hasGallery()?" to your gallery":""}`}}
  if(IOS){const fs=items.map(it=>{const b=norm(it.blob,it.name);return new File([b],it.name,{type:b.type})});
   if(canShare(fs)){const r=await share(fs);if(r)return r}}
  return null};
@@ -74,10 +74,11 @@ L.saveMany=async(items,o={})=>{ // items: [{blob,name,album?}]
 // ===================== Kartu progres yang stabil =====================
 // Satu elemen yang dibuat sekali lalu hanya diperbarui isinya (tidak dibuat ulang seperti toast). Bar bergerak lewat transform+transition,
 // angka dibatasi ±8x/detik, persentase tidak pernah mundur selama satu pekerjaan.
-const P=window.LProg={};
+function progressCard(className=""){
+const P={};
 let el,raf=0,floor=0,hide=0,last=0,V={title:"",sub:"",pct:0,ind:false};
 const q=s=>el&&el.querySelector(s);
-const mk=()=>{if(el&&el.isConnected)return el;el=document.createElement("div");el.className="lprog";el.setAttribute("role","status");el.setAttribute("aria-live","polite");
+const mk=()=>{if(el&&el.isConnected)return el;el=document.createElement("div");el.className=className?"lprog "+className:"lprog";el.setAttribute("role","status");el.setAttribute("aria-live","polite");
  el.innerHTML='<div class=lp-h><b class=lp-t></b><span class=lp-p></span></div><div class=lp-s></div><div class=lp-bar><i></i></div><div class=lp-controls hidden></div>';document.body.append(el);return el};
 const flush=()=>{raf=0;last=Date.now();if(!el)return;q(".lp-t").textContent=V.title;q(".lp-s").textContent=V.sub;
  q(".lp-p").textContent=V.ind?"":Math.round(V.pct)+"%";el.classList.toggle("ind",!!V.ind);q(".lp-bar i").style.transform="scaleX("+(V.ind?1:V.pct/100)+")"};
@@ -105,4 +106,96 @@ const end=(cls,title,sub,ms)=>{if(!el)mk();P.controls(null);clearTimeout(raf);ra
 P.done=(title,sub)=>end("done",title,sub,2600);
 P.fail=(title,sub)=>end("err",title,sub,6000);
 P.hide=()=>{if(!el)return;clearTimeout(hide);clearTimeout(raf);raf=0;el.remove();el=null};
+return P;
+}
+window.LProg=progressCard();
+const progress=progressCard("download-progress");
+let download,zipScript;
+const loadZip=()=>window.JSZip?Promise.resolve():zipScript||=(new Promise((resolve,reject)=>{
+ const script=document.createElement("script");
+ script.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+ script.onload=resolve;
+ script.onerror=()=>{script.remove();reject(new Error("Couldn't load ZIP support"))};
+ document.head.append(script);
+})).catch(error=>{zipScript=null;throw error});
+
+L.download=async items=>{
+ if(!items.length)return false;
+ if(download){toast("A download is already in progress");return false}
+ const job={paused:false,cancelled:false};
+ download=job;
+ const checkpoint=async()=>{
+  while(job.paused&&!job.cancelled)await new Promise(resolve=>{job.wake=resolve});
+  if(job.cancelled)throw new DOMException("Download cancelled","AbortError");
+ };
+ const controls=()=>progress.controls({paused:job.paused,onPause:()=>{
+  job.paused=!job.paused;
+  if(job.paused)job.controller?.abort();
+  else job.wake?.();
+  progress.set({sub:job.paused?"Download paused":"Resuming…",ind:false});
+  controls();
+ },onCancel:()=>{
+  job.cancelled=true;
+  job.controller?.abort();
+  job.wake?.();
+  progress.controls(null);
+  progress.set({sub:"Stopping download…",ind:false});
+ }});
+ progress.start(items.length===1?"Downloading file":`Downloading ${items.length} files`,items[0].name);
+ controls();
+ try{
+  const files=[];
+  for(const [index,item] of items.entries()){
+   let blob;
+   while(!blob){
+    await checkpoint();
+    const transfer=new AbortController();
+    job.controller=transfer;
+    progress.set({sub:item.name,ind:true});
+    try{
+     blob=await item.read({signal:transfer.signal,onProgress:(loaded,total)=>{
+      if(!transfer.signal.aborted&&total)progress.set({ind:false,pct:(index+Math.min(loaded/total,1))/items.length*90});
+     }});
+    }catch(error){if(!transfer.signal.aborted)throw error}
+    finally{job.controller=null}
+   }
+   files.push({...item,blob});
+   progress.set({ind:false,pct:(index+1)/items.length*90});
+  }
+  await checkpoint();
+  let result;
+  if(files.length===1){
+   progress.controls(null);
+   progress.set({sub:"Saving file…"});
+   const [file]=files;
+   result=await L.save(file.blob,file.name,{album:file.album});
+  }else{
+   if(L.canMany()&&files.length<=40){
+    progress.set({sub:"Saving files…"});
+    if(!NAT())progress.controls(null);
+    result=await L.saveMany(files,{beforeSave:checkpoint});
+   }
+   if(!result){
+    controls();
+    progress.set({sub:"Preparing ZIP…",ind:true});
+    await loadZip();
+    await checkpoint();
+    const zip=new JSZip();
+    files.forEach((file,index)=>zip.file(String(index+1).padStart(3,"0")+"_"+file.name,file.blob));
+    const archive=await zip.generateAsync({type:"blob",compression:"STORE"});
+    await checkpoint();
+    progress.controls(null);
+    result=await L.save(archive,`photos-${files.length}.zip`);
+   }
+  }
+  if(result.kind==="pending"){progress.hide();return false}
+  if(result.kind==="cancelled"){progress.done("Download cancelled");return false}
+  progress.done(result.msg||"Download ready");
+  return result.kind==="saved"||result.kind==="shared";
+ }catch(error){
+  if(job.cancelled)progress.done("Download cancelled");
+  else progress.fail("Couldn't download",error.message||"Try again");
+  return false;
+ }finally{download=null}
+};
 })();
