@@ -44,6 +44,11 @@ async function run() {
       window.LDrive={init(){},albumDrives:()=>[]};
       window.lBadge=()=>"";
       window.vidSrc=async photo=>photo.url;
+      if(localStorage.getItem("test-drive-reload")){
+        window.sb={auth:{getSession:async()=>({data:{session:{access_token:"test",user:{id:"test"}}}})}};
+        window.LSB={docs:()=>[],orphans:()=>0,loaded:()=>true,reload:async()=>[]};
+        window.LUMEN_CONFIG={SUPABASE_URL:location.origin,SUPABASE_ANON_KEY:"test"};
+      }
     ` }));
     await page.route("**/features.js", route => route.fulfill({ contentType: "application/javascript", body: "" }));
     await page.goto(root);
@@ -296,6 +301,8 @@ async function run() {
     await page.locator('[data-dr="syncFolders"]').click();
     await page.getByLabel("Selected folder").check();
     await page.locator("[data-sync-save]").click();
+    assert.ok(!driveCalls.some(call=>call.parent_id==="selected"));
+    await page.locator('[data-dr="syncNow"]').click();
     await page.locator(".lp-controls button", {hasText:"Pause"}).click();
     await page.locator(".lp-controls button", {hasText:"Resume"}).click();
     assert.ok(driveCalls.some(call=>call.parent_id==="selected"));
@@ -306,6 +313,15 @@ async function run() {
     await page.locator(".lp-controls button", {hasText:"Cancel"}).click();
     releaseFolder?.();
     await page.waitForFunction(()=>document.querySelector(".lp-t")?.textContent==="Drive sync cancelled");
+    const scans=driveCalls.filter(call=>call.parent_id==="selected").length;
+    await page.evaluate(()=>localStorage.setItem("test-drive-reload","1"));
+    await page.reload();
+    await page.waitForFunction(()=>LDrive.uid==="test"&&LDrive.st?.drives?.length);
+    await page.evaluate(()=>LDrive.tick());
+    assert.equal(driveCalls.filter(call=>call.parent_id==="selected").length,scans);
+    await page.evaluate(()=>{S.view="me";S.profileSection="drive";render()});
+    assert.equal(await page.locator('[data-dr="syncFolders"]').textContent(),"1 selected");
+    assert.equal(await page.locator('[data-dr="syncNow"]').count(),1);
     assert.deepEqual(errors, []);
     console.log("Browser smoke passed for calendar, viewer, People, Drive thumbnails, Trash recovery, upload and download controls, and selected-folder sync.");
   } finally {

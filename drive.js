@@ -496,7 +496,7 @@ async function indexOne(cid,f,A,task){
  }catch(e){if(e.code!=="metadata_pending")try{await A.delete(t.id)}catch(_){}throw e}
  return true}
 // Folder choices are local to this MIKA account and Drive connection.
-let driveScan=null,driveIndexAt=0;
+let driveScan=null;
 const selections=()=>cfg().driveFolders||{};
 const scanFolders=cid=>selections()[cid]||[];
 const scanStop=()=>new DOMException("Sync cancelled","AbortError");
@@ -596,8 +596,7 @@ async function chooseSyncFolders(cid){
  s.querySelector("[data-sync-close]").onclick=()=>closeS(s);
  save.onclick=()=>{
   setCfg({driveFolders:{...selections(),[cid]:[...chosen]}});
-  driveIndexAt=0;closeS(s);rr();
-  if(chosen.size)D.catAll(cid);
+  closeS(s);rr();
  };
  more.onclick();
 }
@@ -687,17 +686,9 @@ async function galSync(manual){
  galSave(done);galBusy=false;
  if(manual)bad&&!n?LProg.fail("Couldn't save to your gallery",last):LProg.done(`${n} saved to your phone gallery`,bad?`${bad} failed${last?": "+last:""}`:"");
  else if(n)toast(`${n} photo${n==1?"":"s"} saved to your phone gallery`)}
-async function autoDriveIndex(){
- if(D.importing||D.busy||Date.now()-driveIndexAt<15*60*1000)return;
- for(const d of live()){
-  try{await D.catAll(d.id)}
-  catch(e){if(e.code==="offline")throw e;console.warn("MIKA Drive indexing",e)}
- }
- driveIndexAt=Date.now();
-}
 let tk=false;
 async function tick(){if(tk||document.hidden||!D.uid||!D.st||!LSB.loaded("photos"))return;tk=true;
- try{if(D.st?.err==="offline"&&navigator.onLine)await D.refresh();await shareIntake();await cloudSync();await autoDriveIndex();await scanFolder(false);if(cfg().gal)await galSync(false)}catch(e){console.warn("MIKA auto backup",e)}finally{tk=false}}
+ try{if(D.st?.err==="offline"&&navigator.onLine)await D.refresh();await shareIntake();await cloudSync();await scanFolder(false);if(cfg().gal)await galSync(false)}catch(e){console.warn("MIKA auto backup",e)}finally{tk=false}}
 D.tick=tick;
 D.requestBackup=()=>setTimeout(()=>cloudSync(),500);
 setInterval(tick,60000);["visibilitychange","online","focus"].forEach(ev=>addEventListener(ev,()=>setTimeout(tick,800)));
