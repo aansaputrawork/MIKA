@@ -163,40 +163,78 @@ const DB={doc:()=>({collection:coll}),collection:coll};
 
 const BIG=6291456;
 
-const tusUp=(key,f,onProgress,signal)=>new Promise(res=>{
+const tusEndpoint=()=>{
+ const url=new URL(C.SUPABASE_URL+"/storage/v1/upload/resumable");
+ if(/^[a-z]{20}\.supabase\.co$/.test(url.hostname))url.hostname=url.hostname.replace(".supabase.co",".storage.supabase.co");
+ return url.href;
+};
+const tusUp=(key,f,onProgress,signal,attempt)=>new Promise(res=>{
  sb.auth.getSession().then(({data:{session:s}})=>{
- if(!s||!key.startsWith(s.user.id+"/"))throw new Error("Invalid upload owner");
- if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
- const finish=error=>{signal?.removeEventListener("abort",abort);res({error})};
- const abort=()=>u.abort().then(()=>finish(signal.reason),()=>finish(signal.reason));
- const u=new tus.Upload(f,{
-  endpoint:C.SUPABASE_URL+"/storage/v1/upload/resumable",
-  retryDelays:[0,2000,5000,10000,20000],
-  headers:{authorization:"Bearer "+s.access_token,"x-upsert":"false"},
-  uploadDataDuringCreation:true,
-  removeFingerprintOnSuccess:true,
-  chunkSize:BIG,
-  fingerprint:async()=>JSON.stringify(["mika-tus-v2",s.user.id,key,f.name,f.type,f.size,f.lastModified]),
-  metadata:{
-   bucketName:"photos",
-   objectName:key,
-   contentType:f.type||"application/octet-stream",
-   cacheControl:"3600"
-  },
-  onProgress:(sent,total)=>{
-   if(onProgress)onProgress(Math.round(sent/total*100),sent,total);
-  },
-  onError:finish,
-  onSuccess:()=>finish(null)
- });
- signal?.addEventListener("abort",abort,{once:true});
- u.findPreviousUploads().then(p=>{
-  if(signal?.aborted)return;
-  const match=p.find(x=>x.metadata?.objectName===key&&x.metadata?.bucketName==="photos"&&x.size===f.size);
-  if(match)u.resumeFromPreviousUpload(match);
-  u.start();
- }).catch(finish);
- }).catch(e=>res({error:e}));
+  if(!s||!key.startsWith(s.user.id+"/"))throw new Error("Invalid upload owner");
+  if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
+  let timer,finished=false,resumeError;
+  const finish=error=>{
+   if(finished)return;
+   finished=true;
+   clearTimeout(timer);
+   signal?.removeEventListener("abort",abort);
+   removeEventListener("offline",offline);
+   res({error});
+  };
+  const stop=error=>{finish(error);Promise.resolve(u.abort()).catch(()=>{})};
+  const abort=()=>stop(signal.reason||new DOMException("Upload stopped","AbortError"));
+  const offline=()=>stop(off());
+  const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>stop(new Error("Upload stopped responding. Retry to resume the same file.")),60000)};
+  const accepted=(sent,total)=>{if(total>0)onProgress?.(Math.round(sent/total*100),sent,total)};
+  const u=new tus.Upload(f,{
+   endpoint:tusEndpoint(),
+   uploadUrl:attempt.tusUrl||null,
+   retryDelays:[1000,3000,8000],
+   headers:{authorization:"Bearer "+s.access_token,"x-upsert":"false"},
+   uploadDataDuringCreation:true,
+   removeFingerprintOnSuccess:true,
+   chunkSize:BIG,
+   fingerprint:async()=>JSON.stringify(["mika-tus-v2",s.user.id,key,f.name,f.type,f.size,f.lastModified]),
+   metadata:{bucketName:"photos",objectName:key,contentType:f.type||"application/octet-stream",cacheControl:"3600"},
+   onUploadUrlAvailable:()=>{attempt.tusUrl=u.url},
+   onBeforeRequest:reset,
+   onAfterResponse:(request,response)=>{
+    if(request.getMethod()!=="HEAD")return;
+    const status=response.getStatus();
+    if(status===423||status===429||status>=500){
+     resumeError=Object.assign(new Error("Upload server is busy. Retry to resume the same file."),{status});
+     // Throw before tus-js-client can replace this session with a new upload.
+     throw resumeError;
+    }
+    if(status<200||status>=300){
+     resumeError=Object.assign(new Error(status===404||status===410
+      ?"The upload session expired. Select the file again to start a new upload."
+      :"Couldn't resume the upload. Try signing in again."),{status});
+     throw resumeError;
+    }
+    resumeError=null;
+    const offset=response.getHeader("Upload-Offset"),length=response.getHeader("Upload-Length");
+    if(offset!==null&&length!==null)accepted(Number(offset),Number(length));
+   },
+   onShouldRetry:error=>{
+    const status=resumeError?.status??error.originalResponse?.getStatus()??0;
+    return navigator.onLine&&(status<400||status>=500||[409,423,429].includes(status));
+   },
+   onProgress:reset,
+   onChunkComplete:(_,sent,total)=>{reset();accepted(sent,total)},
+   onError:error=>finish(resumeError||error),
+   onSuccess:()=>finish(null),
+  });
+  signal?.addEventListener("abort",abort,{once:true});
+  addEventListener("offline",offline,{once:true});
+  reset();
+  (attempt.tusUrl?Promise.resolve([]):u.findPreviousUploads()).then(history=>{
+   if(finished)return;
+   const previous=history.find(entry=>entry.metadata?.objectName===key&&entry.metadata?.bucketName==="photos"&&entry.size===f.size);
+   if(previous)u.resumeFromPreviousUpload(previous);
+   u.start();
+  }).catch(finish);
+ }).catch(error=>res({error}));
 });
 
 const xhrUp=(key,f,onProgress,signal)=>new Promise(resolve=>{
@@ -278,7 +316,7 @@ const AS={
   if(!attempt.completed){
    const interrupted=attempt.started;
    attempt.started=true;
-   const result=big?await tusUp(key,f,onProgress,signal):await xhrUp(key,f,onProgress,signal);
+   const result=big?await tusUp(key,f,onProgress,signal,attempt):await xhrUp(key,f,onProgress,signal);
    if(result.error){
     if(signal?.aborted)throw signal.reason||new DOMException("Transfer stopped","AbortError");
     if(!navigator.onLine)throw off();

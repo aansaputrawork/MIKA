@@ -533,7 +533,7 @@ function upload(pre,options=null){
    dismiss.hidden=true;controls.hidden=false;button.disabled=true;button.textContent="Uploading…";
    s.querySelectorAll("select").forEach(element=>{element.disabled=true});
    state="running";
-   let done=0,pending=0;
+   let done=0,pending=0,lastFailure="";
    for(const [index,file] of fs.entries()){
     if(!await wait())break;
     if(mode!=="drive"&&[...S.photos,...S.trash].reduce((sum,p)=>sum+(p.sp==="drive"?0:p.size),0)+file.size>((window.LQ&&LQ.cap)||5e9)){toast("Storage is full");break}
@@ -560,6 +560,7 @@ function upload(pre,options=null){
       }finally{controller=null}
      }
      if(!original)break;
+     if(status)status.textContent="Saving file details…";
      // Finish metadata for a completed original, even when pause or cancel was pressed.
      let w=0,h=0,th="",tid="",dur=0;
      const thumbnail=file.type.startsWith("image/")?await mkThumb(file):await mkVThumb(file);
@@ -580,7 +581,8 @@ function upload(pre,options=null){
       if(status)status.textContent="File uploaded · details pending";
      }else{
       LDrive.ff.push(file);
-      if(status)status.textContent="Failed";
+      lastFailure=error.code==="offline"?"Connection lost · Retry to continue":String(error.message||"Upload failed");
+      if(status)status.textContent=lastFailure;
      }
     }
     s.querySelector("#pg").style.width=(index+1)/fs.length*100+"%";
@@ -594,7 +596,7 @@ function upload(pre,options=null){
     }
    }catch(_){}
    if(pending&&!LDrive.ff.length)LDrive.orphanWarn();
-   else toast(`${stopped?"Upload cancelled · ":""}Uploaded ${done}${lSuffix()}`,lAct());
+   else toast(`${stopped?"Upload cancelled · ":""}Uploaded ${done}${lSuffix()}${lastFailure?" · "+esc(lastFailure):""}`,lAct());
    close();
   };
  };inp.onchange=()=>{const files=[...inp.files];inp.remove();run(files)};if(pre){inp.remove();run(pre)}else inp.click();

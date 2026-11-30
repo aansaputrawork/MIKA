@@ -144,3 +144,57 @@ test("combined upload commits the cloud original once and recovers metadata befo
   assert.equal(window.LSB.orphans(),0);
   assert.equal(queued,1);
 });
+
+test("large cloud uploads keep their TUS session and report server-accepted bytes after retry", async () => {
+  const MiB=1024*1024;
+  const progress=[],instances=[];
+  const storageUrl="https://abcdefghijklmnopqrst.storage.supabase.co/storage/v1/upload/resumable";
+  const uploadUrl=storageUrl+"/test-id";
+  class TusUpload {
+    constructor(file,options){this.options=options;this.url=options.uploadUrl;instances.push(this)}
+    async findPreviousUploads(){return []}
+    async abort(){}
+    start(){
+      const options=this.options;
+      if(!this.url){
+        this.url=uploadUrl;
+        options.onUploadUrlAvailable();
+        options.onChunkComplete(6*MiB,6*MiB,18*MiB);
+        options.onProgress(8*MiB,18*MiB);
+        options.onError(new Error("interrupted"));
+        return;
+      }
+      assert.equal(this.url,uploadUrl);
+      const req={getMethod:()=>"HEAD"};
+      assert.throws(()=>options.onAfterResponse(req,{getStatus:()=>503}),/server is busy/);
+      assert.equal(options.onShouldRetry({}),true);
+      options.onAfterResponse(req,{
+        getStatus:()=>200,getHeader:header=>header==="Upload-Offset"?String(6*MiB):String(18*MiB),
+      });
+      options.onChunkComplete(6*MiB,12*MiB,18*MiB);
+      options.onChunkComplete(6*MiB,18*MiB,18*MiB);
+      options.onSuccess();
+    }
+  }
+  const tus={Upload:TusUpload};
+  const window={tus,LUMEN_CONFIG:{SUPABASE_URL:"https://abcdefghijklmnopqrst.supabase.co",SUPABASE_ANON_KEY:"test"}};
+  const client={
+    auth:{getSession:async()=>response(session("owner")),onAuthStateChange(){}},
+    storage:{from:()=>({
+      list:async()=>({data:[]}),
+      createSignedUrl:async()=>({data:{signedUrl:"https://test.invalid/file"}}),
+    })},
+  };
+  vm.runInNewContext(source,{
+    window,tus,URL,supabase:{createClient:()=>client},navigator:{onLine:true},
+    setTimeout,clearTimeout,addEventListener(){},removeEventListener(){},
+  });
+  const assets=await window.claude.use("assets");
+  const file={name:"video.mp4",type:"video/mp4",size:18*MiB,lastModified:42};
+  await assert.rejects(assets.upload(file,pct=>progress.push(pct)),/interrupted/);
+  const result=await assets.upload(file,pct=>progress.push(pct));
+  assert.deepEqual(progress,[33,33,67,100]);
+  assert.equal(instances[0].options.endpoint,storageUrl);
+  assert.equal(instances[1].options.uploadUrl,uploadUrl);
+  assert.equal(result.id,"owner/42_18874368_video.mp4");
+});
