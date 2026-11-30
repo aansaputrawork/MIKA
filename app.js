@@ -548,10 +548,13 @@ function upload(pre,options=null){
      while(await wait()){
       const transfer=new AbortController();
       controller=transfer;
-      if(status)status.textContent="Uploading…";
+      if(status)status.textContent=status.dataset.started?"Resuming upload…":"Preparing upload… 0%";
       try{
        original=await assets.upload(file,(pct,loaded,total)=>{
-        if(status&&!transfer.signal.aborted)status.textContent=`Uploading… ${pct}% (${(loaded/1048576).toFixed(1)}/${(total/1048576).toFixed(1)} MB)`;
+        if(status&&!transfer.signal.aborted){
+         status.dataset.started="1";
+         status.textContent=`Uploading… ${pct}% (${(loaded/1048576).toFixed(1)}/${(total/1048576).toFixed(1)} MB)`;
+        }
        },transfer.signal);
        break;
       }catch(error){

@@ -145,7 +145,7 @@ test("combined upload commits the cloud original once and recovers metadata befo
   assert.equal(queued,1);
 });
 
-test("large cloud uploads keep their TUS session and report server-accepted bytes after retry", async () => {
+test("large cloud uploads show live progress and keep their TUS session across retries", async () => {
   const MiB=1024*1024;
   const progress=[],instances=[];
   const storageUrl="https://abcdefghijklmnopqrst.storage.supabase.co/storage/v1/upload/resumable";
@@ -159,6 +159,7 @@ test("large cloud uploads keep their TUS session and report server-accepted byte
       if(!this.url){
         this.url=uploadUrl;
         options.onUploadUrlAvailable();
+        options.onProgress(3*MiB,18*MiB);
         options.onChunkComplete(6*MiB,6*MiB,18*MiB);
         options.onProgress(8*MiB,18*MiB);
         options.onError(new Error("interrupted"));
@@ -172,6 +173,7 @@ test("large cloud uploads keep their TUS session and report server-accepted byte
         getStatus:()=>200,getHeader:header=>header==="Upload-Offset"?String(6*MiB):String(18*MiB),
       });
       options.onChunkComplete(6*MiB,12*MiB,18*MiB);
+      options.onProgress(18*MiB,18*MiB);
       options.onChunkComplete(6*MiB,18*MiB,18*MiB);
       options.onSuccess();
     }
@@ -193,7 +195,7 @@ test("large cloud uploads keep their TUS session and report server-accepted byte
   const file={name:"video.mp4",type:"video/mp4",size:18*MiB,lastModified:42};
   await assert.rejects(assets.upload(file,pct=>progress.push(pct)),/interrupted/);
   const result=await assets.upload(file,pct=>progress.push(pct));
-  assert.deepEqual(progress,[33,33,67,100]);
+  assert.deepEqual(progress,[17,33,44,44,67,99,100]);
   assert.equal(instances[0].options.endpoint,storageUrl);
   assert.equal(instances[1].options.uploadUrl,uploadUrl);
   assert.equal(result.id,"owner/42_18874368_video.mp4");

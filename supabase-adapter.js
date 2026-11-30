@@ -185,7 +185,13 @@ const tusUp=(key,f,onProgress,signal,attempt)=>new Promise(res=>{
   const abort=()=>stop(signal.reason||new DOMException("Upload stopped","AbortError"));
   const offline=()=>stop(off());
   const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>stop(new Error("Upload stopped responding. Retry to resume the same file.")),60000)};
-  const accepted=(sent,total)=>{if(total>0)onProgress?.(Math.round(sent/total*100),sent,total)};
+  const report=(sent,total,confirmed=false)=>{
+   if(finished||!Number.isFinite(sent)||!Number.isFinite(total)||total<=0)return;
+   const loaded=Math.min(total,Math.max(attempt.tusReported||0,sent));
+   attempt.tusReported=loaded;
+   const pct=Math.round(loaded/total*100);
+   onProgress?.(confirmed&&sent>=total?100:Math.min(99,pct),loaded,total);
+  };
   const u=new tus.Upload(f,{
    endpoint:tusEndpoint(),
    uploadUrl:attempt.tusUrl||null,
@@ -214,14 +220,14 @@ const tusUp=(key,f,onProgress,signal,attempt)=>new Promise(res=>{
     }
     resumeError=null;
     const offset=response.getHeader("Upload-Offset"),length=response.getHeader("Upload-Length");
-    if(offset!==null&&length!==null)accepted(Number(offset),Number(length));
+    if(offset!==null&&length!==null)report(Number(offset),Number(length),true);
    },
    onShouldRetry:error=>{
     const status=resumeError?.status??error.originalResponse?.getStatus()??0;
     return navigator.onLine&&(status<400||status>=500||[409,423,429].includes(status));
    },
-   onProgress:reset,
-   onChunkComplete:(_,sent,total)=>{reset();accepted(sent,total)},
+   onProgress:(sent,total)=>{reset();report(sent,total)},
+   onChunkComplete:(_,sent,total)=>{reset();report(sent,total,true)},
    onError:error=>finish(resumeError||error),
    onSuccess:()=>finish(null),
   });
