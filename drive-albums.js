@@ -192,10 +192,20 @@
    setContent(detailSlot.querySelector("[data-drive-subfolders]"), folders(p).map(f => folderCard(conn, f)).join(""));
    const grid = detailSlot.querySelector(".dalb-grid");
    const existing = new Map([...grid.children].map(node => [node.dataset.gid, node]));
+   let cursor = grid.firstElementChild;
    for (const item of items) {
-    const node = existing.get(item.id);
-    if (node) { existing.delete(item.id); continue; }
-    grid.insertAdjacentHTML("beforeend", `<button class="mi dalb-media" data-dalb=photo data-gid="${esc(item.id)}" aria-label="${esc(item.name)}"><img alt="" loading=lazy ${item.th ? `src="${esc(item.th)}"` : `data-drive-thumb="${esc(item.aid)}"`}>${isVid(item) ? '<i class=pb>▶</i>' : ""}</button>`);
+    let node = existing.get(item.id);
+    if (node) {
+     existing.delete(item.id);
+    } else {
+     grid.insertAdjacentHTML("beforeend", `<button class="mi dalb-media" data-dalb=photo data-gid="${esc(item.id)}"><img alt="" loading=lazy ${item.th ? `class=l src="${esc(item.th)}"` : `data-drive-thumb="${esc(item.aid)}"`}>${isVid(item) ? '<i class=pb>▶</i>' : ""}</button>`);
+     node = grid.lastElementChild;
+    }
+    const ratio = item.w / item.h;
+    node.style.setProperty("--drive-ratio", Number.isFinite(ratio) && ratio > 0 ? ratio : 1);
+    node.setAttribute("aria-label", item.name);
+    if (node !== cursor) grid.insertBefore(node, cursor);
+    cursor = node.nextElementSibling;
    }
    existing.forEach(node => node.remove());
    setContent(detailSlot.querySelector("[data-drive-status]"), status(p, "This folder is empty."));
@@ -218,7 +228,7 @@
    '<button class=ic data-dalb=new aria-label="New folder">' + ico("plus") + '</button>') +
    detailHero(id, folder.name, "", '<div data-drive-info><div class=mu>Google Drive</div></div>',
     `${folder.id === "root" ? '<button class=chip data-dalb=cover>Change Cover</button>' : '<button class=chip data-dalb=manage>Manage</button>'}`) +
-   '<div data-drive-detail><div class=gp style="padding:4px 16px;margin:0 0 24px" data-drive-subfolders></div><div class=dalb-grid></div><div data-drive-status></div></div>';
+   '<div data-drive-detail><div class=gp data-drive-subfolders></div><div class="mas dalb-grid"></div><div data-drive-status></div></div>';
  }
 
  function open(conn, stack) {

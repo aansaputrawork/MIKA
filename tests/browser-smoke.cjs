@@ -132,24 +132,73 @@ async function run() {
       window.LDrive.albumDrives = () => [{id:"drive",email:"test@example.invalid"}];
       window.LDrive.listAlbum = async (_, folder, pageToken, flatFolders) => ({ files: folder === "root" && flatFolders ?
         [{id:"folder",name:"Drive test",mimeType:"application/vnd.google-apps.folder",parents:["another-folder"]}] :
-        ["x","y"].map(id => ({id,name:id,mimeType:"image/png"})) });
+        [{id:"x",width:360,height:950},{id:"y",width:950,height:360},{id:"z"}]
+          .map(({id,width,height}) => ({id,name:id,mimeType:"image/png",imageMediaMetadata:{width,height}})) });
       window.LDrive.albumThumb = async () => (await fetch(media)).blob();
       S.view = "alb";
       render();
     });
     const folder = page.locator('[data-dalb="open"][data-gid="folder"]').first();
+    await folder.waitFor();
+    await folder.evaluate(node => {
+      node.addEventListener("click", () => { window.albumListScroll = document.querySelector("#scr").scrollTop; }, {once:true});
+    });
     await folder.click();
+    const albumListScroll = await page.evaluate(() => window.albumListScroll);
+    assert.ok(albumListScroll > 0);
     const driveGrid = page.locator(".dalb-grid");
     await driveGrid.locator("button").first().waitFor();
-    const grid = await driveGrid.boundingBox();
-    assert.equal(grid.x, 26);
-    assert.equal(390 - grid.x - grid.width, 26);
+    const detailLayout = async (layoutGrid, viewportWidth) => {
+      await page.setViewportSize({width:viewportWidth,height:844});
+      const screen = page.locator(".album-detail-screen");
+      const [frame,header,hero,grid] = await Promise.all([
+        screen.boundingBox(), screen.locator(".top.detail-edge").boundingBox(),
+        screen.locator(".hero.detail-edge").boundingBox(), layoutGrid.boundingBox(),
+      ]);
+      for (const element of [header,hero,grid]) {
+        assert.equal(element.x - frame.x, 26);
+        assert.equal(frame.x + frame.width - element.x - element.width, 26);
+      }
+      assert.equal(await screen.evaluate(node => node.scrollWidth), frame.width);
+      assert.match(await screen.evaluate(node => getComputedStyle(node).backgroundImage), /linear-gradient/);
+    };
+    await detailLayout(driveGrid, 320);
+    await detailLayout(driveGrid, 390);
+    await detailLayout(driveGrid, 1100);
+    assert.equal(await driveGrid.evaluate(node => getComputedStyle(node).columnCount), "3");
+    await detailLayout(driveGrid, 390);
+    const [portraitTile, landscapeTile, fallbackTile] = await driveGrid.locator("button").evaluateAll(nodes => nodes.map(node => {
+      const {width,height} = node.getBoundingClientRect();
+      return width / height;
+    }));
+    assert.ok(Math.abs(portraitTile - 360 / 950) < 0.01);
+    assert.ok(Math.abs(landscapeTile - 950 / 360) < 0.01);
+    assert.equal(fallbackTile, 1);
     await driveGrid.locator("button").first().click();
     await viewer.waitFor();
     assert.equal(await viewer.locator(".pv-acts button").count(), 2);
     await page.waitForFunction(() => Array.from(document.querySelectorAll(".pv-fs img")).every(image => image.naturalWidth > 0));
     await viewer.locator("[data-c]").click();
     await viewer.waitFor({ state: "detached" });
+    await page.locator('[data-dalb="back"]').click();
+    await folder.waitFor();
+    assert.equal(await page.locator("#scr").evaluate(screen => screen.scrollTop), albumListScroll);
+    await folder.click();
+    await page.waitForFunction(() => {
+      const image = document.querySelector(".dalb-grid img");
+      return image?.naturalWidth > 0 && getComputedStyle(image).opacity === "1";
+    });
+    await page.locator('[data-dalb="back"]').click();
+    await page.locator('[data-sm="photos"]').click();
+    await detailLayout(page.locator(".album-detail-screen > .mas"), 390);
+    await page.evaluate(() => {
+      S.albums = [{id:"layout-album",name:"LongAlbumTitle".repeat(16),ids:[S.photos[0].id]}];
+      S.album = "layout-album";
+      S.view = "album";
+      render();
+    });
+    await detailLayout(page.locator(".album-detail-screen > .mas"), 320);
+    await page.setViewportSize({width:390,height:844});
     await page.evaluate(() => {
       const deleted = {...S.photos[0],id:"trash-photo",del:Date.now()};
       S.trash=[deleted];
@@ -376,7 +425,7 @@ async function run() {
     await page.waitForFunction(()=>S.ready&&LDrive.uid==="test");
     assert.equal(await page.evaluate(()=>UploadQueue.count()),0);
     assert.deepEqual(errors, []);
-    console.log("Browser smoke passed for calendar, viewer, People, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
+    console.log("Browser smoke passed for calendar, viewer, People, album layout and Back, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
   } finally {
     await browser?.close();
     server.close();

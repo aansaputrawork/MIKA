@@ -156,6 +156,9 @@
 .dalb-media{position:relative;overflow:hidden;border-radius:16px;background:var(--sf);cursor:pointer;break-inside:avoid}
 .dalb-media img{display:block;width:100%;height:auto;min-height:80px;object-fit:cover;opacity:0;transition:opacity .4s var(--e)}
 .dalb-media img.l{opacity:1}
+.dalb-grid.mas{display:block}
+.dalb-grid.mas>.dalb-media{display:block;width:100%;padding:0;aspect-ratio:var(--drive-ratio,1)}
+.dalb-grid.mas>.dalb-media img{position:absolute;inset:0;height:100%;min-height:0;border-radius:inherit;transform:none}
 .dalb-media .pb{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:rgba(0,0,0,.45);color:#fff}
 .dalb-moreload{display:block;width:100%;margin:14px 0}
 @media(min-width:700px){.dalb-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.dalb-folder{grid-column:span 1}}

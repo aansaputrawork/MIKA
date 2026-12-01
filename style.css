@@ -220,26 +220,6 @@ html.tt *,html.tt *::before,html.tt *::after{transition:background-color .5s var
 .cal-search input{width:100%;min-width:0;height:100%;padding:0;border:0;outline:0;background:transparent;color:var(--tx);font-size:14px;box-shadow:none!important}
 .cal-search input::placeholder{color:var(--mu);opacity:1}
 
-/* Consistent 26px side rhythm on photo/album detail content. */
-.detail-edge{margin-left:26px!important;margin-right:26px!important;}
-.detail-edge.hero{padding-left:0;padding-right:0;}
-
-
-/* MIKA album detail: full-bleed page surface, with content inset exactly 26px. */
-.scr.album-detail-screen{padding-left:0!important;padding-right:0!important;background:var(--bg)}
-.scr.album-detail-screen>.top.detail-edge,
-.scr.album-detail-screen>.hero.detail-edge{margin-left:26px!important;margin-right:26px!important}
-.scr.album-detail-screen>.top.detail-edge{position:sticky;isolation:isolate;background:transparent}
-.scr.album-detail-screen>.top.detail-edge::before{
-  content:"";position:absolute;z-index:-1;pointer-events:none;left:50%;
-  top:calc(-1 * env(safe-area-inset-top,0px));width:100vw;
-  height:calc(100% + env(safe-area-inset-top,0px) + 22px);transform:translateX(-50%);
-  background:linear-gradient(to bottom,#000 0%,#000 48%,rgba(0,0,0,.82) 72%,rgba(0,0,0,0) 100%)
-}
-.scr.album-detail-screen>.pills,
-.scr.album-detail-screen>.mas{margin-left:26px!important;margin-right:26px!important}
-.scr.album-detail-screen>.mas{width:auto}
-
 /* Google Drive folder detail: full-bleed page with the same 26px content inset. */
 .dalb-page{padding-left:0!important;padding-right:0!important}
 .dalb-page>.dalb-detail-top,.dalb-page>.dalb-crumbs,.dalb-page>.dalb-hero,
@@ -252,33 +232,6 @@ html.tt *,html.tt *::before,html.tt *::after{transition:background-color .5s var
   height:calc(100% + env(safe-area-inset-top,0px) + 22px);transform:translateX(-50%);
   background:linear-gradient(to bottom,#000 0%,#000 48%,rgba(0,0,0,.82) 72%,rgba(0,0,0,0) 100%)
 }
-
-/* Album detail hardening — preserve full-bleed surfaces while keeping all interactive content inside iPhone safe areas. */
-.scr.album-detail-screen{
-  padding-top:env(safe-area-inset-top,0px)!important;
-  padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))!important;
-  padding-left:0!important;
-  padding-right:0!important;
-  overflow-x:hidden;
-  overscroll-behavior-y:contain;
-}
-.scr.album-detail-screen>.top.detail-edge{
-  top:env(safe-area-inset-top,0px);
-  width:auto;
-  max-width:100%;
-}
-.scr.album-detail-screen>.top.detail-edge::before{
-  left:50%;right:auto;width:100vw;max-width:none;
-  top:calc(-1 * env(safe-area-inset-top,0px));
-}
-.scr.album-detail-screen>.hero.detail-edge{
-  min-width:0;max-width:calc(100% - 52px);
-}
-.scr.album-detail-screen>.hero.detail-edge>div{flex:1;min-width:0;overflow-wrap:anywhere}
-.scr.album-detail-screen>.pills{width:auto;max-width:100%;min-width:0}
-.scr.album-detail-screen>.mas{min-width:0;max-width:calc(100% - 52px)}
-.scr.album-detail-screen>.mas img,
-.scr.album-detail-screen>.mas video{max-width:100%;height:auto}
 
 .dalb-page{
   padding-top:calc(8px + env(safe-area-inset-top,0px))!important;
@@ -333,12 +286,9 @@ html.tt *,html.tt *::before,html.tt *::after{transition:background-color .5s var
 
 /* Unified screen geometry: content inset, independent header surface. */
 .nav{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
-.scr.album-detail-screen{padding:env(safe-area-inset-top,0px) 26px calc(100px + env(safe-area-inset-bottom,0px))!important}
-.scr.album-detail-screen>.top.detail-edge,.scr.album-detail-screen>.hero.detail-edge,.scr.album-detail-screen>.pills{margin-inline:0!important;max-width:none;min-width:0}
-.scr.album-detail-screen>.mas{margin-inline:0!important;max-width:100%;width:auto}
-.scr .top.ht,.scr.album-detail-screen>.top.detail-edge,.dalb-page>.dalb-detail-top{position:relative;top:auto;isolation:isolate;background:transparent;z-index:2}
-.scr .top.ht::before,.scr.album-detail-screen>.top.detail-edge::before,.dalb-page>.dalb-detail-top::before{left:-26px!important;right:-26px!important;width:auto!important;max-width:none;transform:none!important;top:calc(-1 * env(safe-area-inset-top,0px));height:calc(100% + env(safe-area-inset-top,0px));background:linear-gradient(#000 0%,#000 55%,transparent 100%);pointer-events:none}
-.scr.album-detail-screen>.top.detail-edge:not(.sel) h1,.dalb-detail-top h1{visibility:hidden}
+.scr .top.ht,.dalb-page>.dalb-detail-top{position:relative;top:auto;isolation:isolate;background:transparent;z-index:2}
+.scr .top.ht::before,.dalb-page>.dalb-detail-top::before{left:-26px!important;right:-26px!important;width:auto!important;max-width:none;transform:none!important;top:calc(-1 * env(safe-area-inset-top,0px));height:calc(100% + env(safe-area-inset-top,0px));background:linear-gradient(#000 0%,#000 55%,transparent 100%);pointer-events:none}
+.dalb-detail-top h1{visibility:hidden}
 .card.al{isolation:isolate}.card.al .bg{z-index:0}.card.al::after{z-index:1;opacity:1;animation:none!important;transition:none!important;pointer-events:none;background:linear-gradient(transparent 28%,rgba(0,0,0,.55))}.card.al b{z-index:2;color:transparent;background:linear-gradient(180deg,rgba(255,255,255,.82),rgba(255,255,255,.3));-webkit-background-clip:text;background-clip:text;font-family:var(--font);font-weight:800;letter-spacing:-.045em;text-shadow:none}
 .dalb-page{margin-inline:-26px;padding-top:0!important;padding-bottom:0!important}.dalb-page>.dalb-grid{margin-inline:5px!important;max-width:none}.dalb-page>.dalb-detail-top{max-width:none}
 .profile-identity{text-align:center;display:grid;justify-items:center;gap:10px;padding:24px 16px}.profile-identity h2{margin:0;font-size:24px}.profile-avatar{width:72px;height:72px;border-radius:50%;overflow:hidden;background:var(--pill);font-size:28px;font-weight:700;padding:0}.profile-avatar img{width:100%;height:100%;object-fit:cover}.profile-link{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:14px 0;border-bottom:1px solid var(--sh);font-weight:500;gap:12px}.profile-link:last-child{border-bottom:0}.profile-link small{display:block;color:var(--mu);font-size:12px;font-weight:400;margin-top:3px}.profile-link>span:last-child{color:var(--mu)}.profile-signout{color:var(--ac2)}.pfp>.tt{margin-top:20px}
@@ -349,14 +299,13 @@ html.tt *,html.tt *::before,html.tt *::after{transition:background-color .5s var
 .scr.album-detail-screen>.hero,.dalb-hero{gap:14px;margin-bottom:24px!important;animation:none!important}
 .scr.album-detail-screen>.hero h3,.dalb-hero h3{font-size:20px;font-weight:600;line-height:1.2;margin:0 0 4px}
 .scr.album-detail-screen>.hero .mu,.dalb-hero .mu{font-size:14px;line-height:1.4}
-.scr.album-detail-screen>.top.detail-edge{padding-top:20px;padding-bottom:20px}
 .dalb-page{position:fixed!important;inset:0!important;margin:0!important;width:100%!important;max-width:none!important;padding:calc(env(safe-area-inset-top,0px) + 20px) 0 calc(env(safe-area-inset-bottom,0px) + 24px)!important;box-sizing:border-box}
 .dalb-page>.dalb-detail-top{margin:0 26px 20px!important;padding:0!important;display:flex;align-items:center;min-height:44px;position:relative!important}
 .dalb-page>.dalb-detail-top .ic{width:44px;height:44px;display:grid;place-items:center;flex:none}
 .dalb-page>.dalb-hero{margin-inline:26px!important;max-width:none!important}
 .dalb-page>.dalb-grid{margin-inline:5px!important;gap:8px;max-width:none!important}
-.dalb-page>.dalb-detail-top::before,.scr .top.ht::before,.scr.album-detail-screen>.top.detail-edge::before,.cal-header::before{display:none!important}
-.dalb-page>.dalb-detail-top,.scr .top.ht,.scr.album-detail-screen>.top.detail-edge,.cal-header{background:var(--bg)!important}
+.dalb-page>.dalb-detail-top::before,.scr .top.ht::before,.cal-header::before{display:none!important}
+.dalb-page>.dalb-detail-top,.scr .top.ht,.cal-header{background:var(--bg)!important}
 
 /* UPDATE-07: shared album heading and stable cover overlay. */
 .top.ht .yl select{font-family:var(--font);font-size:28px;font-weight:700;letter-spacing:-.03em}
@@ -383,14 +332,20 @@ html.tt *,html.tt *::before,html.tt *::after{transition:background-color .5s var
 /* Match Home year selector typography to Places heading. */
 .top.ht .yl select#yr{font:inherit;font-size:28px!important;font-weight:700;letter-spacing:inherit;line-height:inherit;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 
-/* Shared album detail layout: category, personal and Drive. */
-.scr.album-detail-screen{overflow-x:hidden;overscroll-behavior-x:none;min-width:0}
-.scr.album-detail-screen>[data-drive-detail]{min-width:0;width:100%}
-.scr.album-detail-screen [data-drive-subfolders]:empty{display:none}
-.scr.album-detail-screen [data-drive-detail]>.dalb-grid{margin-inline:0;width:auto;min-width:0;gap:8px;max-width:none}
-.scr.album-detail-screen .dalb-grid>.dalb-media{min-width:0;max-width:100%}
-.scr.album-detail-screen .dalb-grid>.dalb-media img{display:block;width:100%;max-width:100%;object-fit:cover}
-.scr.album-detail-screen .detail-info{min-width:0;overflow-wrap:anywhere}
+/* Personal, category and Drive details use the same scroll surface. */
+.scr.album-detail-screen{
+  padding:env(safe-area-inset-top,0px) max(var(--page-inset),env(safe-area-inset-right,0px)) calc(100px + env(safe-area-inset-bottom,0px)) max(var(--page-inset),env(safe-area-inset-left,0px));
+  overflow-x:hidden;
+  overscroll-behavior-x:none;
+  background:linear-gradient(#000,var(--bg)) top / 100% calc(108px + env(safe-area-inset-top,0px)) no-repeat local var(--bg);
+}
+.album-detail-screen:has(>[data-drive-detail]){touch-action:pan-y pinch-zoom}
+.album-detail-screen>.top.detail-edge{position:relative;padding:20px 0;min-width:0;background:none}
+.album-detail-screen>.hero.detail-edge{padding-inline:0;min-width:0}
+.album-detail-screen .detail-info{flex:1;min-width:0;overflow-wrap:anywhere}
+[data-drive-detail]{min-width:0}
+[data-drive-subfolders]{padding:4px 16px;margin:0 0 24px}
+[data-drive-subfolders]:empty{display:none}
 
 .lprog.interactive{pointer-events:auto}
 .lp-controls:not([hidden]),.upload-controls:not([hidden]){display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
