@@ -141,7 +141,12 @@ async function run() {
     const folder = page.locator('[data-dalb="open"][data-gid="folder"]').first();
     await folder.waitFor();
     await folder.evaluate(node => {
-      node.addEventListener("click", () => { window.albumListScroll = document.querySelector("#scr").scrollTop; }, {once:true});
+      node.scrollIntoView({block:"center"});
+      document.addEventListener("click", function rememberAlbumScroll(event) {
+        if (!event.target.closest('[data-dalb="open"]')) return;
+        window.albumListScroll = document.querySelector("#scr").scrollTop;
+        document.removeEventListener("click", rememberAlbumScroll, true);
+      }, true);
     });
     await folder.click();
     const albumListScroll = await page.evaluate(() => window.albumListScroll);
