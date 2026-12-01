@@ -135,7 +135,8 @@ async function stream(req: Request, u: URL) {
   for (const k of ["content-length", "content-range"]) { const v = r.headers.get(k); if (v) h[k] = v; }
   return new Response(req.method === "HEAD" ? null : r.body, { status: r.status, headers: h });
 }
-const META = "id,name,mimeType,size,createdTime,thumbnailLink,trashed,imageMediaMetadata(width,height,time),videoMediaMetadata(width,height,durationMillis)";
+const IMAGE_META = "width,height,time,cameraMake,cameraModel,location(latitude,longitude)";
+const META = `id,name,mimeType,size,createdTime,thumbnailLink,trashed,imageMediaMetadata(${IMAGE_META}),videoMediaMetadata(width,height,durationMillis)`;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: H });
@@ -304,7 +305,7 @@ Deno.serve(async (req) => {
         const params = new URLSearchParams({
           q, pageSize: "100", orderBy: flatFolders ? "name" : "folder,name",
           supportsAllDrives: "true", includeItemsFromAllDrives: "true", corpora: flatFolders ? "user" : "allDrives",
-          fields: "nextPageToken,files(id,name,mimeType,thumbnailLink,webViewLink,createdTime,imageMediaMetadata(width,height,location(latitude,longitude)),videoMediaMetadata(width,height,durationMillis),size,parents,appProperties)"
+          fields: `nextPageToken,files(id,name,mimeType,thumbnailLink,webViewLink,createdTime,imageMediaMetadata(${IMAGE_META}),videoMediaMetadata(width,height,durationMillis),size,parents,appProperties)`
         });
         if (b.page_token) params.set("pageToken", String(b.page_token));
         const r = await G(`${FILES}?${params}`, t), j = await r.json();
@@ -349,7 +350,7 @@ Deno.serve(async (req) => {
           try {
             const f = await (await G(`${FILES}/${id}?supportsAllDrives=true&fields=${encodeURIComponent(META)}`, t)).json();
             if (f.trashed || !/^(image|video)\//.test(f.mimeType || "")) { skipped.push({ id, code: "not_media" }); continue; }
-            out.push({ id: f.id, name: f.name, mime: f.mimeType, size: +f.size || 0, created: f.createdTime, w: f.imageMediaMetadata?.width || f.videoMediaMetadata?.width || 0, h: f.imageMediaMetadata?.height || f.videoMediaMetadata?.height || 0, dur: Math.round((+f.videoMediaMetadata?.durationMillis || 0) / 1000), taken: f.imageMediaMetadata?.time || "" });
+            out.push({ id: f.id, name: f.name, mime: f.mimeType, size: +f.size || 0, created: f.createdTime, w: f.imageMediaMetadata?.width || f.videoMediaMetadata?.width || 0, h: f.imageMediaMetadata?.height || f.videoMediaMetadata?.height || 0, dur: Math.round((+f.videoMediaMetadata?.durationMillis || 0) / 1000), taken: f.imageMediaMetadata?.time || "", imageMediaMetadata: f.imageMediaMetadata });
           } catch (e) { skipped.push({ id, code: e instanceof Err ? e.code : "drive_error" }); }
         }
         return json({ files: out, skipped, conn_id: c.id });

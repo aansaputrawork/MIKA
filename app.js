@@ -88,7 +88,6 @@ function vtEnsure(p){
  setTimeout(vtNext,0);
 }
 async function mkVThumb(f){const o=URL.createObjectURL(f);try{const g=await vtGrab(o,false),b=await new Promise(r=>g.cv.toBlob(r,"image/jpeg",.8));if(!b)return null;return{file:Object.assign(new File([b],"t_"+f.name+".jpg",{type:"image/jpeg"}),{_th:1}),w:g.w,h:g.h,dur:g.dur}}catch(e){return null}finally{setTimeout(()=>URL.revokeObjectURL(o),2000)}}
-async function exifGps(f){try{if(!/jpe?g/i.test(f.type))return null;const d=new DataView(await f.slice(0,262144).arrayBuffer());if(d.getUint16(0)!=0xFFD8)return null;let o=2;while(o<d.byteLength-4){const m=d.getUint16(o),l=d.getUint16(o+2);if(m==0xFFE1&&d.getUint32(o+4)==0x45786966){const t=o+10,le=d.getUint16(t)==0x4949,g16=x=>d.getUint16(x,le),g32=x=>d.getUint32(x,le),find=(p,tag)=>{const n=g16(p);for(let i=0;i<n;i++){const e=p+2+i*12;if(g16(e)==tag)return e}return -1};const i0=t+g32(t+4),ge=find(i0,0x8825);if(ge<0)return null;const gp=t+g32(ge+8),ref=tag=>{const e=find(gp,tag);return e<0?"":String.fromCharCode(d.getUint8(e+8))},rat=tag=>{const e=find(gp,tag);if(e<0)return null;const q=t+g32(e+8),r=[];for(let i=0;i<3;i++){const nu=g32(q+i*8),de=g32(q+i*8+4);r.push(de?nu/de:0)}return r[0]+r[1]/60+r[2]/3600};let la=rat(2),lo=rat(4);if(la==null||lo==null||isNaN(la)||isNaN(lo)||(!la&&!lo))return null;if(ref(1)=="S")la=-la;if(ref(3)=="W")lo=-lo;return{lat:la,lng:lo}}if((m&0xFF00)!=0xFF00)break;o+=2+l}}catch(e){}return null}
 const GEO=(()=>{try{return JSON.parse(localStorage.getItem("geo")||"{}")}catch(e){return{}}})(),GF=new Set();
 const gk=(la,lo)=>la.toFixed(1)+","+lo.toFixed(1),hasLoc=p=>typeof p.lat=="number"&&typeof p.lng=="number"&&isFinite(p.lat)&&isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
 const placeOf=p=>p.place||GEO[gk(p.lat,p.lng)]||(p.lat.toFixed(2)+", "+p.lng.toFixed(2));
@@ -122,7 +121,6 @@ function initMap(){const el=document.getElementById("map");if(!el)return;const p
  el.ondblclick=e=>{if(e.target.closest(".mz")||e.target.closest(".pin"))return;const r=el.getBoundingClientRect();zoomAt(1,e.clientX-r.left,e.clientY-r.top)};
  el.querySelectorAll("[data-mz]").forEach(b=>b.onclick=()=>zoomAt(+b.dataset.mz,el.clientWidth/2,el.clientHeight/2));el.querySelector("[data-mfit]").onclick=()=>{fit();rd()};
  try{new ResizeObserver(rd).observe(el)}catch(e){}draw()}
-async function exifDate(f){try{if(!/jpe?g/i.test(f.type))return 0;const d=new DataView(await f.slice(0,262144).arrayBuffer());if(d.getUint16(0)!=0xFFD8)return 0;let o=2;while(o<d.byteLength-4){const m=d.getUint16(o),l=d.getUint16(o+2);if(m==0xFFE1&&d.getUint32(o+4)==0x45786966){const t=o+10,le=d.getUint16(t)==0x4949,g16=x=>d.getUint16(x,le),g32=x=>d.getUint32(x,le),fi=(p,tag)=>{const n=g16(p);for(let i=0;i<n;i++){const e=p+2+i*12;if(g16(e)==tag)return e}return -1},st=e=>{const c=g32(e+4),q=c>4?t+g32(e+8):e+8;let r="";for(let i=0;i<c-1;i++)r+=String.fromCharCode(d.getUint8(q+i));return r},i0=t+g32(t+4),ex=fi(i0,0x8769);let e=-1;if(ex>=0){const q=t+g32(ex+8);e=fi(q,0x9003);if(e<0)e=fi(q,0x9004)}if(e<0)e=fi(i0,0x0132);if(e<0)return 0;const m2=st(e).match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);return m2?new Date(+m2[1],m2[2]-1,+m2[3],+m2[4],+m2[5],+m2[6]).getTime():0}if((m&0xFF00)!=0xFF00)break;o+=2+l}}catch(e){}return 0}
 async function mkThumb(f){try{const bm=await createImageBitmap(f),k=Math.min(1,900/Math.max(bm.width,bm.height)),c=document.createElement("canvas");c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);c.getContext("2d").drawImage(bm,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,"image/jpeg",.8));return{file:Object.assign(new File([b],"t_"+f.name+".jpg",{type:"image/jpeg"}),{_th:1}),w:bm.width,h:bm.height}}catch(e){return null}}
 const purging=new Set();
 async function purge(l){let failed=0,done=0,cleanup=0;for(const p of l){if(purging.has(p.id)||trashBusy.has(p.id))continue;purging.add(p.id);try{await col("photos").doc(p.id).delete();done++;for(const key of [p.sp==="drive"?null:p.aid,p.tid])if(key)try{await assets.delete(key)}catch(e){cleanup++;console.warn("Storage cleanup failed",e)}}catch(e){failed++;console.warn("Photo deletion failed",e)}finally{purging.delete(p.id)}}if(failed||cleanup)toast(failed?`${failed} items could not be deleted`:"Some storage cleanup failed");return {done,failed,cleanup}}
@@ -589,10 +587,10 @@ function upload(pre,options=null){
       try{const uploaded=await assets.upload(thumbnail.file);th=uploaded.url;tid=uploaded.id}catch(_){}
      }
      const id=file._mikaPhotoId||="p"+(crypto.randomUUID?.()||Date.now()+"_"+Math.random().toString(36).slice(2,10));
-     const gps=await exifGps(file);
-     await save(null,id,{...(gps?{lat:gps.lat,lng:gps.lng}:{}),name:file.name,url:original.url,th,tid,aid:original.id,up:Date.now(),type:file.type,
+     const metadata=await PhotoMetadata.read(file);
+     await save(null,id,{...metadata,name:file.name,url:original.url,th,tid,aid:original.id,up:Date.now(),type:file.type,
       size:original.sizeBytes||file.size,w,h,dur,cat:file.type.startsWith("video/")?"Motion":picked.category==="Auto"?await autoCat(file):picked.category,
-      date:(await exifDate(file))||file.lastModified||Date.now(),fav:false,hash:await fpOf(file)},"photos");
+      date:metadata.date??(file.lastModified||Date.now()),fav:false,hash:await fpOf(file)},"photos");
      newIds.push(id);finished.push(file);done++;
      if(status)status.textContent="Done";
     }catch(error){

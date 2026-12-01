@@ -21,7 +21,7 @@
  const media = (conn, p) => p.files.filter(f => /^(image|video)\//.test(f.mimeType)).map(f => ({
   id: "gd_" + f.id, aid: f.id, gconn: conn, _gdrive: true, sp: "drive",
   name: f.name || "Untitled", type: f.mimeType, date: Date.parse(f.createdTime) || 0,
-  lat: f.imageMediaMetadata?.location?.latitude, lng: f.imageMediaMetadata?.location?.longitude,
+  ...PhotoMetadata.fromDrive(f.imageMediaMetadata),
   w: +(f.imageMediaMetadata || f.videoMediaMetadata || {}).width || 0,
   h: +(f.imageMediaMetadata || f.videoMediaMetadata || {}).height || 0,
   size: +f.size || 0, th: thumbnails.get(identity(conn, f.id)) || "", url: ""

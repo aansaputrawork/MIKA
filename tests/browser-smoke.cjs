@@ -132,8 +132,8 @@ async function run() {
       window.LDrive.albumDrives = () => [{id:"drive",email:"test@example.invalid"}];
       window.LDrive.listAlbum = async (_, folder, pageToken, flatFolders) => ({ files: folder === "root" && flatFolders ?
         [{id:"folder",name:"Drive test",mimeType:"application/vnd.google-apps.folder",parents:["another-folder"]}] :
-        [{id:"x",width:360,height:950},{id:"y",width:950,height:360},{id:"z"}]
-          .map(({id,width,height}) => ({id,name:id,mimeType:"image/png",imageMediaMetadata:{width,height}})) });
+        [{id:"x",width:360,height:950,cameraModel:"Test Drive Camera",location:{latitude:-6.2,longitude:106.8},time:"2025:08:17 12:34:56+07:00"},{id:"y",width:950,height:360},{id:"z"}]
+          .map(({id,...metadata}) => ({id,name:id,mimeType:"image/png",imageMediaMetadata:metadata})) });
       window.LDrive.albumThumb = async () => (await fetch(media)).blob();
       S.view = "alb";
       render();
@@ -183,6 +183,12 @@ async function run() {
     await viewer.waitFor();
     assert.equal(await viewer.locator(".pv-acts button").count(), 2);
     await page.waitForFunction(() => Array.from(document.querySelectorAll(".pv-fs img")).every(image => image.naturalWidth > 0));
+    const photoDetails = page.locator(".pvi");
+    await viewer.locator("[data-i]").click();
+    assert.match(await photoDetails.textContent(), /CameraTest Drive Camera/);
+    assert.match(await photoDetails.textContent(), /Location-6\.20, 106\.80/);
+    await page.evaluate(() => closeS(document.querySelector(".pvi")));
+    await photoDetails.waitFor({state:"detached"});
     await viewer.locator("[data-c]").click();
     await viewer.waitFor({ state: "detached" });
     await page.locator('[data-dalb="back"]').click();
@@ -219,7 +225,8 @@ async function run() {
     assert.equal(writes.length,1);
     assert.ok(!("del" in writes[0].row));
 
-    await page.evaluate(() => {
+    const heic = await readFile("tests/fixtures/photo-exif.heic");
+    await page.evaluate((bytes) => {
       window.netOK=()=>true;
       window.fpOf=async()=>"";
       window.lSuffix=()=>"";
@@ -237,9 +244,9 @@ async function run() {
         });
       };
 
-      window.testFile=new File(["test"],"upload.jpg",{type:"image/jpeg"});
+      window.testFile=new File([Uint8Array.from(bytes)],"upload.heic",{type:"image/heic"});
       upload([testFile],{mode:"both",conn:"drive",category:"Nature"});
-    });
+    },[...heic]);
     await page.locator(".sheet #go").click();
     await page.waitForFunction(() => uploadAttempts.length===1);
     await page.locator("[data-upload-pause]").click();
@@ -250,6 +257,27 @@ async function run() {
     await page.evaluate(()=>finishUpload());
     await page.locator("[data-upload-pause]").waitFor({state:"detached"});
     assert.equal(await page.evaluate(()=>trashWrites.filter(write=>write.row.aid==="original").length),1);
+    const savedMetadata = await page.evaluate(() => {
+      const {date,lat,lng,cameraMake,cameraModel,type,size} = trashWrites.find(write => write.row.aid==="original").row;
+      return {date,lat,lng,cameraMake,cameraModel,type,size};
+    });
+    assert.deepEqual(savedMetadata, {
+      date:Date.parse("2025-08-17T12:34:56+07:00"),lat:-6.2,lng:106.8,
+      cameraMake:"MIKA Test",cameraModel:"Camera 1",type:"image/heic",size:heic.length,
+    });
+    await page.evaluate(() => {
+      const row = trashWrites.find(write => write.row.aid==="original").row;
+      const sample = {...S.photos[0],...row,id:"metadata-preview",url:S.photos[0].url,th:S.photos[0].th};
+      GEO[gk(sample.lat,sample.lng)] = "Jakarta, Indonesia";
+      LViewer(sample.id,[sample]);
+    });
+    await viewer.locator("[data-i]").click();
+    assert.match(await photoDetails.textContent(), /CameraMIKA Test Camera 1/);
+    assert.match(await photoDetails.textContent(), /LocationJakarta, Indonesia/);
+    await page.evaluate(() => closeS(document.querySelector(".pvi")));
+    await photoDetails.waitFor({state:"detached"});
+    await viewer.locator("[data-c]").click();
+    await viewer.waitFor({state:"detached"});
     await page.evaluate(()=>upload([testFile],{mode:"both",conn:"drive",category:"Nature"}));
     await page.locator(".sheet #go").click();
     await page.waitForFunction(() => uploadAttempts.length===3);
@@ -338,6 +366,12 @@ async function run() {
     await page.route("**/functions/v1/drive", async route=>{
       const request=route.request().postDataJSON();
       driveCalls.push(request);
+      if(request.action==="import_info")return route.fulfill({json:{files:[{
+        id:"imported-heic",name:"from-drive.heic",mime:"image/heic",size:heic.length,
+        imageMediaMetadata:{cameraModel:"Drive fallback",time:"2026:08:17 12:34:56"},
+      }]}});
+      if(request.action==="import_download")return route.fulfill({body:heic,contentType:"image/heic"});
+      if(request.action==="import_thumb")return route.fulfill({status:404});
       if(request.action!=="list_gallery")return route.fulfill({json:{drives:[{id:"drive",email:"test@example.invalid",status:"connected"}]}});
       if(request.flat_folders)return route.fulfill({json:{files:[
         {id:"selected",name:"Selected folder",mimeType:"application/vnd.google-apps.folder"},
@@ -367,6 +401,20 @@ async function run() {
     await page.locator(".lp-controls button", {hasText:"Cancel"}).click();
     releaseFolder?.();
     await page.waitForFunction(()=>document.querySelector(".lp-t")?.textContent==="Drive sync cancelled");
+    await page.evaluate(async () => {
+      const use = window.claude.use;
+      window.claude.use = name => name==="assets" ? Promise.resolve({
+        upload:async file=>({id:file._th?"imported-thumb":"imported-original",url:"",sizeBytes:file.size}),
+      }) : use(name);
+      S.prefs.cat="Nature";
+      await LDrive.doImport("drive",["imported-heic"]);
+    });
+    const imported = await page.evaluate(() => trashWrites.find(write => write.row.source_drive_id==="imported-heic")?.row);
+    assert.ok(imported);
+    assert.equal(imported.cameraModel,"Camera 1");
+    assert.equal(imported.date,savedMetadata.date);
+    assert.equal(imported.lat,savedMetadata.lat);
+    assert.equal(imported.lng,savedMetadata.lng);
     const scans=driveCalls.filter(call=>call.parent_id==="selected").length;
     await page.evaluate(()=>localStorage.setItem("test-drive-reload","1"));
     await page.reload();
@@ -430,7 +478,7 @@ async function run() {
     await page.waitForFunction(()=>S.ready&&LDrive.uid==="test");
     assert.equal(await page.evaluate(()=>UploadQueue.count()),0);
     assert.deepEqual(errors, []);
-    console.log("Browser smoke passed for calendar, viewer, People, album layout and Back, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
+    console.log("Browser smoke passed for calendar, viewer, People, EXIF upload and viewer metadata, album layout and Back, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
   } finally {
     await browser?.close();
     server.close();

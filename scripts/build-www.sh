@@ -7,6 +7,6 @@ if [ ! -x node_modules/.bin/esbuild ]; then
 fi
 rm -rf www
 mkdir -p www
-cp -r index.html *.js *.css manifest.webmanifest icons assets www/
+cp -r index.html *.js *.css manifest.webmanifest icons assets vendor www/
 rm -f www/preview.html www/admin.html
 node_modules/.bin/esbuild scripts/media-bridge.js --bundle --format=iife --platform=browser --outfile=www/media-bridge.js

@@ -352,11 +352,10 @@ const lib=()=>{const fp=new Set(),ns=new Set(),dr=new Set(),all=[...LSB.docs("ph
  for(const p of all){if(p.src_fp)fp.add(p.src_fp);if(p.name&&p.size)ns.add(p.name+"|"+p.size);[p.source_drive_id,p.gid,p.bid,p.sp=="drive"?p.aid:null].forEach(x=>x&&dr.add(x))}
  return{fp,ns,dr,used:all.reduce((a,p)=>a+(p.sp=="drive"?0:(+p.size||0)),0)}};
 const isDup=async f=>{const hash=await contentHash(f);return !!hash&&LSB.docs("photos").some(p=>!p.del&&p.sha256===hash&&Number(p.size)===f.size)};
-const isoDate=s=>Date.parse(String(s||"").replace(/^(\d{4}):(\d\d):(\d\d) /,"$1-$2-$3T"))||0;
 const saveRow=async(id,row)=>{if(typeof save=="function")return save(null,id,row,"photos");return(await window.claude.use("db")).collection("photos").doc(id).set(row)};
 
 // Satu jalur untuk memasukkan file ke perpustakaan: unggah → thumbnail → baris database.
-// o.mode: "supabase" | "both" | "drive"; o.meta: {w,h,dur,created,taken}; o.srcDriveId; o.thumbFallback: async()=>File|null
+// o.mode: "supabase" | "both" | "drive"; o.meta: {w,h,dur,created,taken,imageMediaMetadata}; o.srcDriveId; o.thumbFallback: async()=>File|null
 async function ingest(f0,o={}){
  const A=await window.claude.use("assets"),m=o.meta||{},mime=f0.type||guessMime(f0.name)||"application/octet-stream";
  const file=f0._mikaQueue?f0:new File([f0],f0.name||("file-"+Date.now()),{type:mime,lastModified:f0.lastModified||Date.now()});
@@ -373,9 +372,10 @@ async function ingest(f0,o={}){
   let cat=mime.startsWith("video/")?"Motion":(typeof S!="undefined"&&S.prefs&&S.prefs.cat&&S.prefs.cat!="Auto"?S.prefs.cat:"Auto");
   if(cat=="Auto"&&mime.startsWith("image/")&&typeof autoCat=="function")try{cat=await autoCat(file)}catch(e){}
   if(cat=="Auto")cat=(typeof CATS!="undefined"&&CATS&&CATS[1])||"Photos";
-  const date=isoDate(m.taken)||Date.parse(m.created||"")||f0.lastModified||Date.now();
+  const metadata={...PhotoMetadata.fromDrive(m.imageMediaMetadata||{time:m.taken}),...await PhotoMetadata.read(file)};
+  const date=metadata.date??(Date.parse(m.created||"")||f0.lastModified||Date.now());
   const id=file._mikaPhotoId||"p"+Date.now()+"_"+Math.random().toString(36).slice(2,6);
-  const row={name:file.name,url:up.url,th,tid,aid:up.id,up:Date.now(),type:mime,size:up.sizeBytes||file.size,w,h,dur,cat,date,fav:false,hash:"",src_fp:fpOf(f0)};
+  const row={...metadata,name:file.name,url:up.url,th,tid,aid:up.id,up:Date.now(),type:mime,size:up.sizeBytes||file.size,w,h,dur,cat,date,fav:false,hash:"",src_fp:fpOf(f0)};
   if(o.srcDriveId)row.source_drive_id=o.srcDriveId;
   await saveRow(id,row);
   return id;
@@ -524,8 +524,8 @@ async function indexOne(cid,f,A,task){
  const t=await A.upload(tf),im=f.imageMediaMetadata||{},vm=f.videoMediaMetadata||{};
  try{
   const id="p"+Date.now()+"_"+Math.random().toString(36).slice(2,6);
-  const row={sp:"drive",cid,gconn:cid,name:f.name||"Untitled",url:"",th:t.url,tid:t.id,aid:f.id,up:Date.now(),type:mime,size:+f.size||0,w:+(im.width||vm.width)||0,h:+(im.height||vm.height)||0,dur:Math.round((+vm.durationMillis||0)/1000),cat,
-   date:isoDate(im.time)||Date.parse(f.createdTime||f.created||"")||Date.now(),fav:false,hash:"",src_fp:"gd:"+f.id,source_drive_id:f.id};
+  const row={date:Date.parse(f.createdTime||f.created||"")||Date.now(),...PhotoMetadata.fromDrive(im),sp:"drive",cid,gconn:cid,name:f.name||"Untitled",url:"",th:t.url,tid:t.id,aid:f.id,up:Date.now(),type:mime,size:+f.size||0,w:+(im.width||vm.width)||0,h:+(im.height||vm.height)||0,dur:Math.round((+vm.durationMillis||0)/1000),cat,
+   fav:false,hash:"",src_fp:"gd:"+f.id,source_drive_id:f.id};
   LSB.meta(f.id,{prov:"drive",did:f.id,bs:"done",cid});
   await saveRow(id,row);
  }catch(e){if(e.code!=="metadata_pending")try{await A.delete(t.id)}catch(_){}throw e}

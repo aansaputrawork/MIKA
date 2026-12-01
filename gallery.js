@@ -366,12 +366,14 @@ window.LViewer=function(id,list,srcEl,opts={}){
 
  /* ----- detail foto (sheet kaca) ----- */
  const detail=()=>{const p=cur(),al=S.albums.filter(a=>(a.ids||[]).includes(p.id)).map(a=>esc(a.name)).join(", "),
+  camera=PhotoMetadata.cameraLabel(p),
   stg=(typeof lLoc=="function"?lLoc(p):"").replace(/^ · /,""),
   row=(k,x,ex="")=>`<div class=row><span class=mu>${k}</span><span class=v ${ex}>${x}</span></div>`;
   const s=$(`<div class="sheet pvi"><div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name)}</h3>${opts.readonly?"":'<button class=chip data-rn>Rename</button>'}</div><div style="margin-top:8px">
    ${row("Date",D(p).toLocaleString(undefined,{dateStyle:"long",timeStyle:"short"}))}
    ${p.w?row("Dimensions",p.w+" × "+p.h):""}
    ${row("Size",mb(p.size))}
+   ${camera?row("Camera",esc(camera)):""}
    ${row("Category",opts.readonly?esc(p.cat||"—"):`<button class=chip data-category>${esc(p.cat||"Uncategorized")}</button>`)}
    ${hasLoc(p)?`<div class=row data-map style="cursor:pointer"><span class=mu>Location</span><span class=v>${esc(placeOf(p))} ›</span></div>`:row("Location","No location available")}
    ${al?row("Albums",al):""}
