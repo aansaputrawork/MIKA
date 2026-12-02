@@ -114,8 +114,9 @@ test("Drive backup stops when Google Drive confirms no forward progress", async 
   assert.deepEqual(commands.map(command=>command.action),actions);
 });
 
-function driveScheduler({local=false,remote=local,photos=[],jobs=[],upload}={}){
+function driveScheduler({local=false,remote=local,photos=[],jobs=[],upload,storage=new Map(),owner="owner"}={}){
   const calls=[],copies=[],sources=[],writes=[];
+  const network={onLine:true};
   const state=enabled=>({drives:[{id:"drive",is_default:true,status:"connected",auto_backup:enabled}]});
   const window={sb:{},MIKA_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"},
     claude:{use:async()=>({upload:async file=>{
@@ -124,17 +125,17 @@ function driveScheduler({local=false,remote=local,photos=[],jobs=[],upload}={}){
     }})}};
   const progress={start(){},controls(){},set(){},done(){},fail(){}};
   const client={
-    auth:{getSession:async()=>({data:{session:{user:{id:"owner"},access_token:"test"}}})},
+    auth:{getSession:async()=>({data:{session:{user:{id:owner},access_token:"test"}}})},
     from:()=>({update:()=>({eq(){return this},is(){return this},select(){return this},abortSignal:async()=>({data:[{id:"photo"}]})})}),
   };
   let click;
   runInNewContext(readFileSync("drive.js","utf8"),{
-    window, sb:client, navigator:{onLine:true}, AbortController, DOMException, File,
+    window, sb:client, navigator:network, AbortController, DOMException, File,
     document:{hidden:false,querySelector(){return null},addEventListener(type,fn){if(type==="click")click=fn}},
     addEventListener(){},removeEventListener(){},setInterval(){},
     setTimeout:(fn,ms)=>ms===500?0:setTimeout(fn,ms),clearTimeout,
-    rr(){},toast(){},LProg:progress,PhotoMetadata:{fromDrive:()=>({})},
-    S:{photos:[],prefs:{}},localStorage:{getItem:()=>null,setItem(){}},
+    rr(){},toast(){},esc:String,LProg:progress,PhotoMetadata:{fromDrive:()=>({})},
+    S:{photos,prefs:{}},localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
     LSB:{docs:()=>photos,loaded:()=>true,reload:async()=>[],hasPhoto:async()=>false,orphans:()=>0},
     UploadQueue:{automatic:async()=>[],contains:async()=>true,remove:async()=>{},run:fn=>fn()},
     getBlob:async()=>new Blob(["source"],{type:"image/jpeg"}),
@@ -148,14 +149,15 @@ function driveScheduler({local=false,remote=local,photos=[],jobs=[],upload}={}){
     },
   });
   const drive=window.LDrive;
-  drive.uid="owner";drive.st=state(local);drive.ab.q.push(...jobs);
+  drive.uid=owner;drive.st=state(local);drive.ab.q.push(...jobs);
   drive.up=async(file,progress,options)=>{
     copies.push({name:file.name,options});
     options.attempt.conn="drive";
-    return upload?upload(options.signal):"receipt";
+    return upload?upload(options.signal,network):"receipt";
   };
-  const toggle=()=>click({target:{closest:selector=>selector==="[data-dr]"?{dataset:{dr:"auto",id:"drive"}}:null}});
-  return {drive,toggle,calls,copies,sources,writes};
+  const act=dr=>click({target:{closest:selector=>selector==="[data-dr]"?{dataset:{dr,id:"drive"}}:null}});
+  const toggle=()=>act("auto");
+  return {drive,toggle,retry:()=>act("retry"),card:window.driveCard,network,calls,copies,sources,writes};
 }
 
 const pendingPhoto={id:"photo",name:"fixture.jpg",type:"image/jpeg",sp:"supabase",bs:"pending",url:"https://test.invalid/original",cid:"drive"};
@@ -184,6 +186,35 @@ test("Off still allows an explicitly requested Cloud + Drive upload", async()=>{
   await drive.tick();
   assert.equal(copies.length,1);
   assert.equal(copies[0].options.conn,"drive");
+});
+
+test("interrupted Drive backup keeps Retry visible after reconnect and reload, until manual retry succeeds", async()=>{
+  const storage=new Map();
+  const photo={...pendingPhoto,driveRequested:true};
+  const first=driveScheduler({
+    local:true,photos:[photo],storage,
+    upload:(_,network)=>{network.onLine=false;throw new Error("Connection lost")},
+  });
+  await first.drive.tick();
+  assert.equal(first.copies.length,1);
+  assert.match(first.card(),/Backup paused.*?data-dr=retry/);
+  first.network.onLine=true;
+  await first.drive.tick();
+  assert.equal(first.copies.length,1,"reconnecting must not consume Retry");
+
+  const other=driveScheduler({owner:"other",photos:[photo],storage});
+  assert.doesNotMatch(other.card(),/Backup paused/);
+
+  const reloaded=driveScheduler({local:true,photos:[photo],storage});
+  await reloaded.drive.tick();
+  assert.equal(reloaded.copies.length,0);
+  assert.match(reloaded.card(),/Backup paused.*?data-dr=retry/);
+  reloaded.retry();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reloaded.copies.length,1);
+  assert.doesNotMatch(reloaded.card(),/Backup paused/);
+  await reloaded.drive.tick();
+  assert.equal(reloaded.copies.length,1,"a stale pending row must not schedule another copy");
 });
 
 test("turning automatic backup Off aborts the current transfer and leaves later files queued", async()=>{
