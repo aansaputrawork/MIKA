@@ -37,6 +37,7 @@ h3{font-size:17px;margin:22px 0 10px}
 .nav button.a{background:var(--na);color:var(--nat)}
 .pills{display:flex;gap:8px;overflow-x:auto;padding:4px 0 14px;scrollbar-width:none;scroll-behavior:smooth}.pills::-webkit-scrollbar{display:none}
 .pill{flex:none;background:var(--pill);border-radius:99px;padding:9px 16px;font-size:14px;transition:background-color .35s,color .35s,transform .35s var(--e)}.pill.a{background:var(--on);color:var(--onx)}
+.grid-more{display:block;margin:16px auto 0}
 .mas{columns:2;column-gap:8px}.mas img,.mas video{width:100%;display:block;border-radius:22px;margin-bottom:8px;break-inside:avoid;cursor:pointer;background:var(--sf);opacity:0;transform:scale(.96);transition:opacity .7s var(--e),transform .8s var(--e)}.mas .l{opacity:1;transform:none}.mas img:active{transform:scale(.97)}
 .hero{display:flex;gap:14px;align-items:center;margin-bottom:8px}.hero img{width:104px;height:104px;border-radius:30px;object-fit:cover;background:var(--sf)}
 .mu{color:var(--mu)}.row{display:flex;justify-content:space-between;align-items:center;padding:14px 0;border-bottom:1px solid var(--sh)}

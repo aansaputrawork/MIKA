@@ -634,25 +634,55 @@ D.catAll=async cid=>{
  LProg.start("Syncing selected Drive folders","Looking for photos and videos…");
  scanControl();
  let n=0,skipped=0;
- const seen=new Set(),have=lib().dr;
+ const seen=new Set(),have=lib().dr,owner=D.uid,selected=new Set(folders);
+ const checkpointKey="drive-changes:"+JSON.stringify([window.LUMEN_CONFIG?.SUPABASE_URL,owner,cid,[...folders].sort()]);
+ const request=async(action,body)=>{
+  await scanCheckpoint(task);
+  return call(action,{conn_id:cid,...body},task.controller.signal);
+ };
  try{
   const assets=await window.claude.use("assets");
-  for(const folder of folders){
-   let page="";
-   do{
+  const index=async files=>{
+   for(const file of files||[]){
+    if(file.mikaBackup||seen.has(file.id)||have.has(file.id)||!/^(image|video)\//.test(file.mimeType||""))continue;
     await scanCheckpoint(task);
-    const result=await call("list_gallery",{conn_id:cid,parent_id:folder,page_token:page},task.controller.signal);
-    for(const file of result.files||[]){
-     if(file.mikaBackup||seen.has(file.id)||have.has(file.id)||!/^(image|video)\//.test(file.mimeType||""))continue;
-     await scanCheckpoint(task);
-     seen.add(file.id);
-     LProg.set({sub:file.name||"Photo",ind:true});
-     if(await indexOne(cid,file,assets,task))n++;else skipped++;
-    }
-    page=result.next_page_token||"";
-   }while(page);
+    if(D.uid!==owner)throw E("unauthorized");
+    seen.add(file.id);
+    LProg.set({sub:file.name||"Photo",ind:true});
+    if(await indexOne(cid,file,assets,task))n++;else skipped++;
+   }
+  };
+  let cursor=await idb("get",checkpointKey).catch(()=>null),nextCursor="";
+  if(cursor){
+   try{
+    let page=cursor;
+    do{
+     const result=await request("changes_list",{cursor:page});
+     if(!result.page&&!result.cursor)throw E("bad_request");
+     await index((result.files||[]).filter(file=>file.parents?.some(id=>selected.has(id))));
+     page=result.page;
+     nextCursor=result.cursor||"";
+    }while(page);
+   }catch(error){
+    if(!["drive_cursor_expired","bad_request"].includes(error.code))throw error;
+    await idb("del",checkpointKey).catch(()=>{});
+    cursor=null;
+   }
+  }
+  if(!cursor){
+   try{nextCursor=(await request("changes_start",{})).cursor||""}
+   catch(error){if(error.code!=="bad_request")throw error}
+   for(const folder of folders){
+    let page="";
+    do{
+     const result=await request("list_gallery",{parent_id:folder,page_token:page});
+     await index(result.files);
+     page=result.next_page_token||"";
+    }while(page);
+   }
   }
   await scanCheckpoint(task);
+  if(nextCursor&&!skipped&&D.uid===owner)await idb("set",checkpointKey,nextCursor).catch(()=>{});
   LProg.done(`${n} Drive item${n===1?"":"s"} synced`,skipped?`${skipped} skipped (no preview available)`:"");
  }catch(e){
   if(task.cancelled)LProg.done("Drive sync cancelled",`${n} items already synced`);

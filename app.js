@@ -14,12 +14,20 @@ const pl=(n,w)=>n+" "+w+(n==1?"":"s"),mb=b=>b>1e9?(b/1e9).toFixed(1)+" GB":(b/1e
 const D=p=>new Date(p.date),esc=s=>String(s).replace(/[<>&"]/g,c=>"&#"+c.charCodeAt(0)+";");
 const inMon=(y,m)=>S.photos.filter(p=>D(p).getFullYear()==y&&D(p).getMonth()==m);
 const isVid=p=>p.type?.startsWith("video");
-const media=(p,c="")=>isVid(p)?`<img class="${c}" loading="lazy" data-vt="${p.id}" style="aspect-ratio:${p.w&&p.h?p.w+"/"+p.h:"9/16"}" src="${T(p)}" onload="this.classList.add('l')">`:`<img class="${c}" ${p.w&&p.h?`style="aspect-ratio:${p.w}/${p.h}"`:""} src="${p.th||p.url}" loading=lazy onload="this.classList.add('l')">`;
+const media=(p,c="")=>isVid(p)?`<img class="${c}" loading="lazy" decoding=async data-vt="${p.id}" style="aspect-ratio:${p.w&&p.h?p.w+"/"+p.h:"9/16"}" src="${T(p)}" onload="this.classList.add('l')">`:`<img class="${c}" ${p.w&&p.h?`style="aspect-ratio:${p.w}/${p.h}"`:""} src="${p.th||p.url}" loading=lazy decoding=async onload="this.classList.add('l')">`;
 const col=n=>db.doc("data/users/"+uid+"/lib").collection(n);
 const IC={home:"M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z",alb:"M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4",me:"M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6",search:"M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5",plus:"M12 5v14M5 12h14",back:"M15 5l-7 7 7 7",cal:"M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",dots:"M6 12h.01M12 12h.01M18 12h.01",x:"M6 6l12 12M18 6L6 18",heart:"M12 20s-8-5-8-11a4.5 4.5 0 018-3 4.5 4.5 0 018 3c0 6-8 11-8 11z",dl:"M12 4v11M7 11l5 5 5-5M5 20h14",sh:"M12 15V3M8 7l4-4 4 4M5 12v8h14v-8",tr:"M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"};
 const ico=(k,s=20,f="none")=>`<svg width=${s} height=${s} viewBox="0 0 24 24" fill=${f} stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="${IC[k]}"/></svg>`;
 function nav(){return`<div class=nav>${[["home","Home"],["map","Places"],["alb","Albums"],["me","Profile"]].map(([k,l])=>`<button class="${(S.view=="col"?k=="home":S.view=="albsm"&&S.sm&&S.sm.back?S.sm.back==k:S.view.startsWith(k))?"a":""}" data-go="${k}">${ico(k)}${l}</button>`).join("")}</div>`}
-function masonry(list){return list.length?`<div class=mas>${list.map(p=>`<div class="mi${S.sel.has(p.id)?" s":""}" data-id="${p.id}">${media(p)}${lBadge(p)}${p.fav?`<i class=fvb aria-label="Favorite">${ico("heart",11,"currentColor")}</i>`:""}${isVid(p)?"<i class=pb>▶</i>":""}<i class=ck><svg viewBox="0 0 24 24" width=14 height=14 fill=none stroke=#fff stroke-width=3.2 stroke-linecap=round stroke-linejoin=round><path d="M5 12l5 5 9-10"/></svg></i></div>`).join("")}</div>`:`<div class=empty>No photos here yet.<br>Tap Upload to add some.</div>`}
+const gridLimits=new Map(),GRID_PAGE=96;
+function masonry(list){
+ const key=JSON.stringify([S.view,S.view==="album"?S.album:S.view==="albsm"?S.sm?.key||S.sm?.t:S.q,S.cat]);
+ const limit=gridLimits.get(key)||GRID_PAGE;
+ S.grid={key,list,limit};
+ if(!list.length)return `<div class=empty>No photos here yet.<br>Tap Upload to add some.</div>`;
+ const tiles=list.slice(0,limit).map(p=>`<div class="mi${S.sel.has(p.id)?" s":""}" data-id="${p.id}">${media(p)}${lBadge(p)}${p.fav?`<i class=fvb aria-label="Favorite">${ico("heart",11,"currentColor")}</i>`:""}${isVid(p)?"<i class=pb>▶</i>":""}<i class=ck><svg viewBox="0 0 24 24" width=14 height=14 fill=none stroke=#fff stroke-width=3.2 stroke-linecap=round stroke-linejoin=round><path d="M5 12l5 5 9-10"/></svg></i></div>`).join("");
+ return `<div class=mas data-library-grid>${tiles}</div>${list.length>limit?'<button type=button class="chip grid-more" data-grid-more>Load more</button>':""}`;
+}
 IC.check="M5 12l5 5 9-10";IC.map="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11zM12 12a2.5 2.5 0 100-5 2.5 2.5 0 000 5z";IC.up="M12 16V4M7 9l5-5 5 5M5 20h14";IC.undo="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3";const closeS=s=>{if(s.classList.contains("cl"))return;s.classList.add("cl");setTimeout(()=>s.remove(),300)},closeV=v=>{if(v.classList.contains("cl"))return;v.classList.add("cl");setTimeout(()=>v.remove(),300)},anim=q=>document.querySelector(q)?.animate([{opacity:0,transform:"translateY(10px)"},{opacity:1,transform:"none"}],{duration:380,easing:"cubic-bezier(.22,1,.36,1)"});
 /* ===== Thumbnail video (poster) =====
    Video tidak punya thumbnail gambar, jadi sebelumnya <img> mengarah ke file video (rusak) dan <video> kosong di beberapa browser.
@@ -193,6 +201,7 @@ async function dlPhotos(list){
  return LDL.download(list.map(photo=>({
   name:fname(photo),album:list.length>1&&photo.cat?"MIKA "+photo.cat:"MIKA",
   read:options=>getBlob(photo,options),
+  nativeVideo:isVid(photo)?()=>photo.sp==="drive"?vidSrc(photo):window.LSB?.freshMediaURL(photo):null,
  })));
 }
 function selBar(){if(S.view=="albtrash")return `<div class="nav sb"><span id=sc>${S.sel.size}</span><button data-srec>${ico("undo",20)}<small>Recover</small></button><button data-spd style="color:#ff6b6b">${ico("tr",20)}<small>Delete</small></button></div>`;const B=(k,ic,l,x="")=>`<button data-${k} ${x}>${ico(ic,20)}<small>${l}</small></button>`,ab=S.view=="album";return `<div class="nav sb"><span id=sc>${S.sel.size}</span>${ab?B("sco","alb","Cover")+B("srm","x","Remove"):B("sa","alb","Album")+B("sf","heart","Favorite")}${B("dls","dl","Download")}${B("sd","tr","Delete",'style="color:#ff6b6b"')}${B("sx","check","Done")}</div>`}
@@ -262,7 +271,7 @@ function render0(){
   app.querySelector("[data-library-retry]")?.addEventListener("click",()=>location.reload());
   return;
  }
- const v=S.view;let h="";if(!["col","album","albsm","albtrash"].includes(v)){S.selOn=false;S.sel.clear()}else if(v=="albtrash"&&!S.selOn)S.selOn=true;
+ const v=S.view;let h="";S.grid=null;if(!["col","album","albsm","albtrash"].includes(v)){S.selOn=false;S.sel.clear()}else if(v=="albtrash"&&!S.selOn)S.selOn=true;
  if(v=="home"){
   const yrs=[...new Set([S.year,new Date().getFullYear(),...S.photos.map(p=>D(p).getFullYear())])].sort((a,b)=>b-a);
   const ms=MON.map((n,i)=>({n,i,l:inMon(S.year,i)})).filter(m=>m.l.length).sort((a,b)=>b.i-a.i);
@@ -283,7 +292,7 @@ function render0(){
   const header=S.selOn?'<div class="top sel detail-edge"><button class=chip data-sx>Cancel</button><button class=chip data-sall>All</button></div>':
    detailHeader(`<button class=ic ${v==="albsm"&&S.sm.faceAlbum?"data-people-back":`data-go="${a?"alb":v==="albsm"?(S.sm.back||"alb"):"home"}"`} aria-label=Back>${ico("back")}</button>`,
    `<button class=ic data-selb title="Select">${ico("check")}</button><button class=ic data-go=search>${ico("search")}</button><button class=ic data-up aria-label="Upload">${ico("plus")}</button>`);
-  const actions=(a?'<button class=chip data-albmenu>Manage</button>':"")+(!a&&coverKey?'<button class=chip data-cover>Change Cover</button>':"");
+  const actions=(v==="albsm"&&S.sm.personId?'<button class=chip data-manage-person>Manage</button>':"")+(a?'<button class=chip data-albmenu>Manage</button>':"")+(!a&&coverKey?'<button class=chip data-cover>Change Cover</button>':"");
   h=header+detailHero(coverKey,v==="albsm"?S.sm.t:a?a.name:MON[S.mon],cov?T(cov):"",
    `<div class=mu>${pl(all.length,"item")} · ${mb(sz)}</div><div class=mu>${ds.length?fd(ds[0])+" – "+fd(ds.at(-1)):"No dates"}</div>`,actions,cov?vta(cov):"")+
    (v==="albsm"?"":`<div class=pills>${CATS.map(c=>`<button class="pill ${c===S.cat?"a":""}" data-cat=${c}>${c}</button>`).join("")}</div>`)+(people?MikaPeople.markup():masonry(l))}
@@ -402,8 +411,22 @@ function bind(){
  $$("[data-menu]",e=>e.onclick=()=>sheet(`<button class=o data-x=open>Open ${MON[e.dataset.menu]}</button><button class=o data-x=alb>Save month as album</button>`,x=>{const i=+e.dataset.menu;if(x=="open"){S.mon=i;S.view="col";render()}else newAlbum(MON[i]+" "+S.year,inMon(S.year,i).map(p=>p.id))}));
  $$("[data-cat]",e=>e.onclick=()=>{S.cat=e.dataset.cat;const st=sc.scrollTop;const pl=app.querySelector(".pills")?.scrollLeft||0;render();document.getElementById("scr").scrollTop=st;const np=app.querySelector(".pills");if(np){np.style.scrollBehavior="auto";np.scrollLeft=pl;np.style.scrollBehavior="";app.querySelector(".pill.a")?.scrollIntoView({inline:"center",block:"nearest",behavior:"smooth"})}anim(".mas")});
  $$("[data-up]",e=>e.onclick=()=>window.uploadMenu?uploadMenu():upload());$$("[data-sort]",e=>e.onclick=()=>{S.asc=!S.asc;render();anim(".mc")});$$("[data-mon]",e=>e.onclick=()=>{S.year=+e.dataset.y;S.mon=+e.dataset.mon;S.view="col";S.cat="All";render()});const upd=()=>{const c=document.getElementById("sc");if(c)c.textContent=S.sel.size};
- $$("[data-id]",e=>e.onclick=()=>{if(S.selOn){const id=e.dataset.id;S.sel.has(id)?S.sel.delete(id):S.sel.add(id);e.classList.toggle("s");upd()}else viewer(e.dataset.id)});
- $$("[data-sall]",e=>e.onclick=()=>{const all=[...app.querySelectorAll(".mi")],on=all.some(x=>!x.classList.contains("s"));all.forEach(x=>{x.classList.toggle("s",on);on?S.sel.add(x.dataset.id):S.sel.delete(x.dataset.id)});upd();e.textContent=on?"None":"All"});
+ $$("[data-id]",e=>e.onclick=()=>{if(S.selOn){const id=e.dataset.id;S.sel.has(id)?S.sel.delete(id):S.sel.add(id);e.classList.toggle("s");upd()}else viewer(e.dataset.id,e.closest("[data-library-grid]")?S.grid?.list:null,e.querySelector("img"))});
+ $$("[data-grid-more]",button=>button.onclick=()=>{
+  if(!S.grid)return;
+  const {key,limit}=S.grid;
+  if(gridLimits.size>=40&&!gridLimits.has(key))gridLimits.delete(gridLimits.keys().next().value);
+  gridLimits.set(key,limit+GRID_PAGE);
+  render();
+ });
+ $$("[data-sall]",e=>e.onclick=()=>{
+  const nodes=[...app.querySelectorAll(".mi[data-id]")];
+  const ids=S.grid?S.grid.list.map(photo=>photo.id):nodes.map(node=>node.dataset.id);
+  const on=ids.some(id=>!S.sel.has(id));
+  ids.forEach(id=>on?S.sel.add(id):S.sel.delete(id));
+  nodes.forEach(node=>node.classList.toggle("s",on));
+  upd();e.textContent=on?"None":"All";
+ });
  $$("[data-selb]",e=>e.onclick=()=>{S.selOn=!S.selOn;S.sel.clear();render()});
  $$("[data-sx]",e=>e.onclick=()=>{S.selOn=false;S.sel.clear();render()});
  const sp=()=>S.photos.filter(p=>S.sel.has(p.id)),fin=()=>{S.selOn=false;S.sel.clear();render()};
@@ -752,6 +775,7 @@ let _r=0;const rr=()=>{if(_r)return;_r=requestAnimationFrame(()=>{_r=0;render()}
  }
 
  uid=await u.id();
+ window.MikaPeople?.start?.(uid);
  UploadQueue.init(uid,rr).catch(error=>console.warn("Upload queue unavailable",error));
  window.AlbumCovers?.start();
  setTimeout(()=>{LDrive.init();window.LF&&LF.init()},800);

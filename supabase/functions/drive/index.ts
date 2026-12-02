@@ -292,6 +292,32 @@ Deno.serve(async (req) => {
         const r = await G(`${FILES}?${params}`, t), j = await r.json();
         return json({ files: j.files || [], next_page_token: j.nextPageToken || "", incomplete_search: !!j.incompleteSearch });
       }
+      case "changes_start": {
+        const { t } = await tok(uid, b.conn_id);
+        const r = await G("https://www.googleapis.com/drive/v3/changes/startPageToken?supportsAllDrives=true", t);
+        return json({ cursor: (await r.json()).startPageToken || "" });
+      }
+      case "changes_list": {
+        const cursor = String(b.cursor || "");
+        if (!cursor || cursor.length > 2048) throw new Err("bad_request");
+        const { t } = await tok(uid, b.conn_id);
+        const params = new URLSearchParams({
+          pageToken: cursor, pageSize:"100", supportsAllDrives:"true", includeItemsFromAllDrives:"true",
+          fields: `nextPageToken,newStartPageToken,changes(removed,file(id,name,mimeType,size,createdTime,trashed,parents,appProperties,imageMediaMetadata(${IMAGE_META}),videoMediaMetadata(width,height,durationMillis)))`
+        });
+        try {
+          const j = await (await G(`https://www.googleapis.com/drive/v3/changes?${params}`, t)).json();
+          const files = (j.changes || []).filter((entry: any) => !entry.removed && entry.file && !entry.file.trashed)
+            .map(({file}: any) => {
+              const {appProperties, ...rest} = file;
+              return {...rest, mikaBackup:appProperties?.mikaBackup === "1"};
+            });
+          return json({files,page:j.nextPageToken||"",cursor:j.newStartPageToken||""});
+        } catch (error) {
+          if (error instanceof Err && [400,410].includes(error.status)) throw new Err("drive_cursor_expired",410);
+          throw error;
+        }
+      }
       // ---- Galeri Google Drive langsung: isi folder, tanpa mengimpor atau mengubah file ----
       case "list_gallery": {
         const { t } = await tok(uid, b.conn_id);

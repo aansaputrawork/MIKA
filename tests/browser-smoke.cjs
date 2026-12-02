@@ -150,13 +150,16 @@ async function run() {
       S.photos = S.photos.filter(photo => photo.id !== "video");
       const media = S.photos[0].th;
       const nets = { isLoaded: true };
+      let scans=0;
       window.faceapi = {
         nets: { tinyFaceDetector: nets, faceLandmark68TinyNet: nets, faceRecognitionNet: nets },
         TinyFaceDetectorOptions: class {},
-        euclideanDistance: () => 0.1,
+        euclideanDistance: (left,right) => Math.abs(left[0]-right[0]),
         detectAllFaces: () => ({
           withFaceLandmarks: () => ({
-            withFaceDescriptors: async () => ([{ descriptor: [0.1], detection: { box: {x:25,y:25,width:100,height:100} } }]),
+            withFaceDescriptors: async () => (scans++===0?[0.1,0.9]:[0.1]).map(value=>({
+              descriptor:[value], detection:{box:{x:25,y:25,width:100,height:100}},
+            })),
           }),
         }),
       };
@@ -166,13 +169,42 @@ async function run() {
     });
     await page.locator('[data-sm="c_People"]').click();
     await page.locator("[data-scan-faces]").click();
-    const person = page.locator("[data-person]");
-    await person.waitFor();
-    await page.waitForFunction(() => document.querySelector("[data-person]")?.textContent.includes("2 photos"));
-    await person.click();
-    assert.equal(await page.locator(".mas .mi").count(), 2);
+    const person=page.locator("[data-person]");
+    await page.waitForFunction(()=>document.querySelector("[data-person]")?.textContent.includes("2 photos")&&!document.querySelector("[data-stop-faces]"));
+    assert.equal(await person.count(),2);
+    await person.first().click();
+    assert.equal(await page.locator(".mas .mi").count(),2);
+    await page.locator("[data-manage-person]").click();
+    await page.getByRole("button",{name:"Rename person"}).click();
+    await page.locator(".sheet #ai").fill("Family");
+    await page.locator(".sheet #ao").click();
+    await page.locator(".detail-info h3",{hasText:"Family"}).waitFor();
+    await page.locator("[data-manage-person]").click();
+    await page.locator(".sheet:not(.cl)").getByRole("button",{name:"Merge with another group…"}).click();
+    await page.getByRole("button",{name:"Person 2"}).click();
     await page.locator("[data-people-back]").click();
-    assert.equal(await person.count(), 1);
+    assert.equal(await person.count(),1);
+    await page.evaluate(()=>MikaPeople.start("other-account"));
+    await person.waitFor({state:"detached"});
+    await page.evaluate(()=>MikaPeople.start("test"));
+    await person.filter({hasText:"Family"}).waitFor();
+    assert.equal(await person.count(),1);
+    assert.equal(await page.locator("[data-scan-faces]").count(),0);
+
+    await page.evaluate(()=>{
+      window.smallGallery=S.photos;
+      S.photos=Array.from({length:1200},(_,index)=>({...smallGallery[index%2],id:"scale"+index}));
+      S.sm={t:"Large library",key:"large-test",f:()=>true};
+      S.view="albsm";render();
+    });
+    assert.equal(await page.locator("[data-library-grid] .mi").count(),96);
+    await page.locator("[data-grid-more]").click();
+    assert.equal(await page.locator("[data-library-grid] .mi").count(),192);
+    await page.locator("[data-selb]").click();
+    await page.locator("[data-sall]").click();
+    assert.equal(await page.locator("#sc").textContent(),"1200");
+    await page.locator(".nav [data-sx]").click();
+    await page.evaluate(()=>{S.photos=smallGallery;delete window.smallGallery;S.view="alb";render()});
 
     await page.evaluate(() => {
       const media = S.photos[0].th;
@@ -497,6 +529,40 @@ async function run() {
     await page.evaluate(()=>closeS(document.querySelector(".cover-picker").closest(".sheet")));
     await page.locator(".cover-picker").waitFor({state:"detached"});
     await page.evaluate(()=>{
+      window.previousCapacitor=window.Capacitor;
+      window.previousMikaPlugins=window.MikaPlugins;
+      window.nativeDownloads={starts:0,stops:[],saves:[],discards:0};
+      let finish,rejectDownload;
+      window.Capacitor={isNativePlatform:()=>true,isPluginAvailable:key=>key==="MikaVideoTransfer",Plugins:{
+        Media:{getAlbums:async()=>({albums:[{name:"MIKA",identifier:"native-album"}]}),
+          saveVideo:async args=>nativeDownloads.saves.push(args)},
+        MikaVideoTransfer:{addListener:async()=>({remove:async()=>{}}),
+          download:({id,url})=>new Promise((resolve,reject)=>{
+            nativeDownloads.starts++;nativeDownloads.url=url;nativeDownloads.id=id;
+            rejectDownload=reject;finish=()=>resolve({uri:"file:///tmp/mika-test.mov"});
+          }),
+          stop:async({retain})=>{nativeDownloads.stops.push(retain);rejectDownload(new Error("Stopped"))},
+          discard:async()=>{nativeDownloads.discards++}},
+      }};
+      window.MikaPlugins=window.Capacitor.Plugins;
+      window.finishNative=()=>finish();
+      window.nativeJob=LDL.download([{name:"native.mov",nativeVideo:async()=>"https://storage.test.invalid/signed",
+        read:()=>{throw Error("Native transfer tried to read the Blob")}}]);
+    });
+    await page.waitForFunction(()=>nativeDownloads.starts===1);
+    await downloadCard.getByRole("button",{name:"Pause"}).click();
+    await downloadCard.getByRole("button",{name:"Resume"}).click();
+    await page.waitForFunction(()=>nativeDownloads.starts===2);
+    await page.evaluate(()=>finishNative());
+    assert.equal(await page.evaluate(()=>nativeJob),true);
+    assert.deepEqual(await page.evaluate(()=>nativeDownloads.saves),[{
+      path:"file:///tmp/mika-test.mov",albumIdentifier:"native-album",fileName:"native",
+    }]);
+    assert.deepEqual(await page.evaluate(()=>nativeDownloads.stops),[true]);
+    assert.equal(await page.evaluate(()=>nativeDownloads.discards),1);
+    await page.evaluate(()=>{window.Capacitor=window.previousCapacitor;window.MikaPlugins=window.previousMikaPlugins;delete window.previousCapacitor;delete window.previousMikaPlugins});
+
+    await page.evaluate(()=>{
       window.batchReads=[];
       window.JSZip=class {
         file(){}
@@ -526,9 +592,19 @@ async function run() {
     });
     const driveCalls=[];
     let releaseFolder;
+    const changesCursor="fixture-cursor";
+    let sawChanges;
+    const changesRequested=new Promise(resolve=>{sawChanges=resolve});
+    const expectDriveChange=()=>Promise.race([changesRequested,new Promise((_,reject)=>setTimeout(()=>reject(new Error("Drive cursor was not reused")),5000))]);
     await page.route("**/functions/v1/drive", async route=>{
       const request=route.request().postDataJSON();
       driveCalls.push(request);
+      if(request.action==="changes_start")return route.fulfill({json:{cursor:changesCursor}});
+      if(request.action==="changes_list"){
+       assert.equal(request.cursor,changesCursor);sawChanges();
+       await new Promise(resolve=>{releaseFolder=resolve});
+       return route.fulfill({json:{files:[],cursor:"next-cursor"}}).catch(()=>{});
+      }
       if(request.action==="import_info")return route.fulfill({json:{files:[{
         id:"imported-heic",name:"from-drive.heic",mime:"image/heic",size:heic.length,
         imageMediaMetadata:{cameraModel:"Drive fallback",time:"2026:08:17 12:34:56"},
@@ -561,6 +637,8 @@ async function run() {
     await page.waitForFunction(()=>document.querySelector(".lp-t")?.textContent==="0 Drive items synced");
     assert.ok(!driveCalls.some(call=>call.parent_id==="other"||call.action==="import_thumb"));
     await page.locator('[data-dr="syncNow"]').click();
+    await page.waitForFunction(()=>document.querySelector(".lp-t")?.textContent==="Syncing selected Drive folders");
+    await expectDriveChange();
     await page.locator(".lp-controls button", {hasText:"Cancel"}).click();
     releaseFolder?.();
     await page.waitForFunction(()=>document.querySelector(".lp-t")?.textContent==="Drive sync cancelled");
@@ -579,6 +657,7 @@ async function run() {
     assert.equal(imported.lat,savedMetadata.lat);
     assert.equal(imported.lng,savedMetadata.lng);
     const scans=driveCalls.filter(call=>call.parent_id==="selected").length;
+    assert.equal(scans,1);
     await page.evaluate(()=>localStorage.setItem("test-drive-reload","1"));
     await page.reload();
     await page.waitForFunction(()=>LDrive.uid==="test"&&LDrive.st?.drives?.length);

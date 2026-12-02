@@ -144,6 +144,72 @@ L.download=async items=>{
  progress.start(items.length===1?"Downloading file":`Downloading ${items.length} files`,items[0].name);
  controls();
  try{
+  const transfer=NAT()&&window.Capacitor?.isPluginAvailable?.("MikaVideoTransfer")&&plug("Media")?plug("MikaVideoTransfer"):null;
+  if(transfer&&items.length<=40&&items.some(item=>item.nativeVideo)){
+   for(const [index,item] of items.entries()){
+    await checkpoint();
+    if(item.nativeVideo){
+     const id=crypto.randomUUID();
+     const album=item.album||"MIKA";
+     let listener;
+     try{
+      listener=await transfer.addListener("progress",event=>{
+       if(event.id===id&&!job.paused&&!job.cancelled&&event.total>0)
+        progress.set({ind:false,pct:(index+Math.min(event.loaded/event.total,1)*.9)/items.length*100});
+      });
+      let uri="";
+      while(!uri){
+       await checkpoint();
+       const controller=new AbortController();
+       job.controller=controller;
+       let stopping;
+       const stop=()=>{stopping=transfer.stop({id,retain:job.paused&&!job.cancelled}).catch(()=>{})};
+       try{
+        progress.set({sub:item.name,ind:true});
+        const url=await item.nativeVideo();
+        if(controller.signal.aborted)continue;
+        if(!url)throw new Error("Video URL unavailable");
+        controller.signal.addEventListener("abort",stop,{once:true});
+        const result=await transfer.download({id,url,name:item.name});
+        if(!controller.signal.aborted){
+         uri=result.uri;
+         if(!uri)throw new Error("Downloaded video unavailable");
+        }
+        else await transfer.discard({id});
+       }catch(error){if(!controller.signal.aborted)throw error}
+       finally{
+        controller.signal.removeEventListener("abort",stop);
+        await stopping;
+        job.controller=null;
+       }
+      }
+      await checkpoint();
+      progress.controls(null);
+      progress.set({sub:"Saving file…",ind:false});
+      await plug("Media").saveVideo({path:uri,albumIdentifier:await albumId(album),fileName:item.name.replace(/\.[^.]+$/,"")});
+      if(index+1<items.length)controls();
+     }finally{
+      await listener?.remove().catch(()=>{});
+      await transfer.discard({id}).catch(()=>{});
+     }
+    }else{
+     let blob;
+     while(!blob){
+      await checkpoint();
+      const controller=new AbortController();
+      job.controller=controller;
+      try{blob=await item.read({signal:controller.signal})}
+      catch(error){if(!controller.signal.aborted)throw error}
+      finally{job.controller=null}
+     }
+     await checkpoint();
+     await L.save(blob,item.name,{album:item.album});
+    }
+    progress.set({ind:false,pct:(index+1)/items.length*100});
+   }
+   progress.done(items.length===1?"Saved to your gallery":`Saved ${items.length} files to your gallery`);
+   return true;
+  }
   const files=[];
   for(const [index,item] of items.entries()){
    let blob;
