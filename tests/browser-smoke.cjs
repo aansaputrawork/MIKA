@@ -231,7 +231,7 @@ async function run() {
       window.fpOf=async()=>"";
       window.lSuffix=()=>"";
       window.lAct=()=>null;
-      window.storagePicker=()=>'<select id=sm><option value=both>Both</option></select><select id=dc><option value=drive>Drive</option></select>';
+      window.storagePicker=()=>'<select id=sm><option value=both>Both</option><option value=supabase>MIKA Cloud</option></select><select id=dc><option value=drive>Drive</option></select>';
       LDrive.ff=[];
       window.uploadAttempts=[];
       window.finishUpload=null;
@@ -284,6 +284,37 @@ async function run() {
     await page.locator("[data-upload-cancel]").click();
     await page.locator("[data-upload-cancel]").waitFor({state:"detached"});
     assert.equal(await page.evaluate(()=>trashWrites.filter(write=>write.row.aid==="original").length),1);
+
+    const jpeg = await readFile("tests/fixtures/photo-exif.jpg");
+    await page.evaluate(bytes => {
+      window.limitedUpload = {originals:0,thumbnailAborted:false,categorizationStarted:false};
+      window.autoCat=()=>{
+        limitedUpload.categorizationStarted=true;
+        return new Promise(()=>{});
+      };
+      assets.upload=async (file,progress,signal)=>{
+        if(file._th)return new Promise((_,reject)=>{
+          signal.addEventListener("abort",()=>{
+            limitedUpload.thumbnailAborted=true;
+            reject(signal.reason);
+          },{once:true});
+        });
+        limitedUpload.originals++;
+        progress(100,file.size,file.size);
+        return {id:"limited-original",url:"",sizeBytes:file.size};
+      };
+      const file = new File([Uint8Array.from(bytes)],"slow-preview.jpg",{type:"image/jpeg"});
+      upload([file],{mode:"supabase",category:"Auto"});
+    },[...jpeg]);
+    await page.locator(".sheet #go").click();
+    await page.waitForFunction(()=>document.querySelector("#fs0")?.textContent==="Preparing preview and metadata…");
+    await page.locator("[data-upload-pause]").waitFor({state:"detached",timeout:10000});
+    const fallback = await page.evaluate(()=>{
+      const rows = trashWrites.filter(write=>write.row.aid==="limited-original");
+      return {...limitedUpload,rows:rows.length,category:rows[0]?.row.cat,camera:rows[0]?.row.cameraModel};
+    });
+    assert.deepEqual(fallback,{originals:1,thumbnailAborted:true,categorizationStarted:true,rows:1,category:"Other",camera:"Camera 1"});
+    await page.evaluate(()=>delete window.autoCat);
 
     await page.evaluate(()=>{
       window.downloadAttempts=0;

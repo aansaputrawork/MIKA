@@ -106,15 +106,15 @@ test("combined upload commits the cloud original once and recovers metadata befo
   };
   const client = {
     auth:{getSession:async()=>response(session(owner)),onAuthStateChange(){}},
-    storage:{from:()=>({createSignedUrl:async()=>({data:{signedUrl:"https://test.invalid/file"}})})},
+    storage:{from:()=>({createSignedUrl:async()=>assert.fail("Signing must wait for the library read")})},
     from(table) {
       assert.equal(table,"photos");
       return {
         update(row) {
           updated=row;
-          return {eq(){return this;},async select(){return fail?{error:new Error("network interrupted")}:{data:[]};}};
+          return {eq(){return this;},select(){return this;},async abortSignal(signal){return fail?new Promise(resolve=>signal.addEventListener("abort",()=>resolve({error:signal.reason}),{once:true})):{data:[]};}};
         },
-        async insert(row) {inserted=row;return {};},
+        insert(row) {inserted=row;return {abortSignal:async()=>({})};},
       };
     },
   };
@@ -122,21 +122,22 @@ test("combined upload commits the cloud original once and recovers metadata befo
     window, LDrive:window.LDrive, supabase:{createClient:()=>client},
     navigator:{onLine:true}, XMLHttpRequest:Transport,
     localStorage:{getItem:key=>journal.get(key),setItem:(key,value)=>journal.set(key,value)},
-    setTimeout:()=>0, clearTimeout,
+    setTimeout:(callback,ms)=>fail&&ms===15000?setTimeout(callback,0):0, clearTimeout, AbortController,
   });
   const file={name:"original.jpg",type:"image/jpeg",size:42,_mode:"both",_conn:"drive-target"};
   const assets=await window.claude.use("assets");
   const db=await window.claude.use("db");
-  const original=await assets.upload(file);
+  const original=await assets.upload(file,undefined,undefined,{sign:false});
   const doc=db.collection("photos").doc("photo");
   await assert.rejects(doc.set({name:file.name,aid:original.id,type:file.type,size:file.size}),{code:"metadata_pending"});
+  assert.equal(original.url,"");
   assert.equal(queued,0);
   assert.equal(window.LSB.orphans(),1);
   assert.equal(updated.backup_status,"pending");
   assert.equal(updated.drive_conn_id,"drive-target");
 
   fail=false;
-  const retried=await assets.upload(file);
+  const retried=await assets.upload(file,undefined,undefined,{sign:false});
   assert.equal(retried.id,original.id);
   await doc.set({name:file.name,aid:retried.id,type:file.type,size:file.size});
   assert.equal(transfers,1);

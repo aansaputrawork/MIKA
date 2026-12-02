@@ -362,20 +362,14 @@ async function ingest(f0,o={}){
  const mode=o.mode||"supabase",L=lib();
  if(window.LQ){if(LQ.max&&file.size>LQ.max)throw E("too_large",`${file.name} exceeds your plan's file size limit`);if(!file._mikaQueue?.job.attempt?.completed&&LQ.cap&&L.used+file.size>LQ.cap)throw E("cloud_quota")}
  file._mode=mode;if(o.conn!==undefined)file._conn=o.conn;if(mode=="supabase")file._forceSupabase=1;
- let up,tid="",th="";
- up=await A.upload(file,o.prog);
+ const up=await A.upload(file,o.prog,undefined,{sign:false});
  try{
-  let w=+m.w||0,h=+m.h||0,dur=+m.dur||0,tm=null;
-  try{tm=mime.startsWith("image/")&&typeof mkThumb=="function"?await mkThumb(file):mime.startsWith("video/")&&typeof mkVThumb=="function"?await mkVThumb(file):null}catch(e){console.warn("MIKA thumbnail failed",e)}
-  if(tm){w=w||tm.w||0;h=h||tm.h||0;dur=dur||tm.dur||0;tm.file._th=1;try{const t=await A.upload(tm.file);th=t.url;tid=t.id}catch(e){console.warn("MIKA thumbnail upload failed",e)}}
-  if(!th&&o.thumbFallback){try{const tf=await o.thumbFallback();if(tf){tf._th=1;const t=await A.upload(tf);th=t.url;tid=t.id}}catch(e){console.warn("MIKA thumbnail fallback failed",e)}}
-  let cat=mime.startsWith("video/")?"Motion":(typeof S!="undefined"&&S.prefs&&S.prefs.cat&&S.prefs.cat!="Auto"?S.prefs.cat:"Auto");
-  if(cat=="Auto"&&mime.startsWith("image/")&&typeof autoCat=="function")try{cat=await autoCat(file)}catch(e){}
-  if(cat=="Auto")cat=(typeof CATS!="undefined"&&CATS&&CATS[1])||"Photos";
-  const metadata={...PhotoMetadata.fromDrive(m.imageMediaMetadata||{time:m.taken}),...await PhotoMetadata.read(file)};
+  const {metadata:originalMetadata,...details}=await prepareUploadDetails(file,A,o.category||S.prefs?.cat||"Auto",o.thumbFallback);
+  const metadata={...PhotoMetadata.fromDrive(m.imageMediaMetadata||{time:m.taken}),...originalMetadata};
   const date=metadata.date??(Date.parse(m.created||"")||f0.lastModified||Date.now());
   const id=file._mikaPhotoId||"p"+Date.now()+"_"+Math.random().toString(36).slice(2,6);
-  const row={...metadata,name:file.name,url:up.url,th,tid,aid:up.id,up:Date.now(),type:mime,size:up.sizeBytes||file.size,w,h,dur,cat,date,fav:false,hash:"",src_fp:fpOf(f0)};
+  const row={...metadata,...details,w:+m.w||details.w,h:+m.h||details.h,dur:+m.dur||details.dur,
+   name:file.name,url:up.url,aid:up.id,up:Date.now(),type:mime,size:up.sizeBytes||file.size,date,fav:false,hash:"",src_fp:fpOf(f0)};
   if(o.srcDriveId)row.source_drive_id=o.srcDriveId;
   await saveRow(id,row);
   return id;
@@ -490,7 +484,7 @@ D.doImport=async(cid,ids)=>{
     const file=new File([blob],f.name||("Google-Drive-"+f.id),{type:mime,lastModified:Date.parse(f.created||"")||Date.now()});
     LProg.set({sub:`Uploading · ${tag}`,pct:pc(.5)});
     await ingest(file,{mode:"supabase",srcDriveId:f.id,meta:f,prog:p=>LProg.set({sub:`Uploading ${Math.round(p)}% · ${f.name||"file"}`,pct:pc(.5+Math.min(.48,p/100*.48))}),
-     thumbFallback:async()=>{const r=await raw("import_thumb",{conn_id:cid,file_id:f.id});if(!r.ok)return null;const tb=await r.blob();return tb.size&&/^image\//.test(tb.type||"")?new File([tb],"t_"+file.name+".jpg",{type:tb.type}):null}});
+     thumbFallback:async signal=>{const r=await raw("import_thumb",{conn_id:cid,file_id:f.id},signal);if(!r.ok)return null;const tb=await r.blob();return tb.size&&/^image\//.test(tb.type||"")?new File([tb],"t_"+file.name+".jpg",{type:tb.type}):null}});
     n++;
    }catch(e){
     console.error("MIKA Drive import failed",f.id,e);bad++;lastErr=`${f.name||"file"}: ${e.message||"unknown error"}`;

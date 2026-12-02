@@ -121,7 +121,49 @@ function initMap(){const el=document.getElementById("map");if(!el)return;const p
  el.ondblclick=e=>{if(e.target.closest(".mz")||e.target.closest(".pin"))return;const r=el.getBoundingClientRect();zoomAt(1,e.clientX-r.left,e.clientY-r.top)};
  el.querySelectorAll("[data-mz]").forEach(b=>b.onclick=()=>zoomAt(+b.dataset.mz,el.clientWidth/2,el.clientHeight/2));el.querySelector("[data-mfit]").onclick=()=>{fit();rd()};
  try{new ResizeObserver(rd).observe(el)}catch(e){}draw()}
-async function mkThumb(f){try{const bm=await createImageBitmap(f),k=Math.min(1,900/Math.max(bm.width,bm.height)),c=document.createElement("canvas");c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);c.getContext("2d").drawImage(bm,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,"image/jpeg",.8));return{file:Object.assign(new File([b],"t_"+f.name+".jpg",{type:"image/jpeg"}),{_th:1}),w:bm.width,h:bm.height}}catch(e){return null}}
+async function mkThumb(f){
+ let bitmap;
+ try{
+  bitmap=await createImageBitmap(f);
+  const {width:w,height:h}=bitmap,k=Math.min(1,900/Math.max(w,h)),canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.round(w*k));canvas.height=Math.max(1,Math.round(h*k));
+  canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
+  bitmap.close();bitmap=null;
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.8));
+  return blob?{file:Object.assign(new File([blob],"t_"+f.name+".jpg",{type:"image/jpeg"}),{_th:1}),w,h}:null;
+ }catch(_){return null}
+ finally{bitmap?.close()}
+}
+async function optionalUploadDetail(run,fallback){
+ const controller=new AbortController();
+ let timer;
+ const deadline=new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(fallback)},6000)});
+ try{return await Promise.race([run(controller.signal),deadline])}
+ catch(_){return fallback}
+ finally{clearTimeout(timer)}
+}
+async function prepareUploadDetails(file,storage,category,thumbFallback){
+ const image=file.type.startsWith("image/"),video=file.type.startsWith("video/");
+ const frame=optionalUploadDetail(()=>image?mkThumb(file):video?mkVThumb(file):null,null);
+ const preview=optionalUploadDetail(async signal=>{
+  const thumbnail=(await frame)?.file;
+  if(signal.aborted)return null;
+  // Generate a signed preview only when the library reads the saved row.
+  const candidate=thumbnail||await thumbFallback?.(signal);
+  if(!candidate||signal.aborted)return null;
+  candidate._th=1;
+  return storage.upload(candidate,undefined,signal,{sign:false});
+ },null);
+ const classification=video?"Motion":category!=="Auto"?category:optionalUploadDetail(async signal=>{
+  const thumbnail=(await frame)?.file;
+  return signal.aborted||!thumbnail||typeof autoCat!=="function"?"Other":autoCat(thumbnail);
+ },"Other");
+ const [dimensions,uploaded,cat,metadata]=await Promise.all([
+  frame,preview,classification,optionalUploadDetail(()=>PhotoMetadata.read(file),{}),
+ ]);
+ return {metadata,cat,w:dimensions?.w||0,h:dimensions?.h||0,dur:dimensions?.dur||0,
+  th:uploaded?.url||"",tid:uploaded?.id||""};
+}
 const purging=new Set();
 async function purge(l){let failed=0,done=0,cleanup=0;for(const p of l){if(purging.has(p.id)||trashBusy.has(p.id))continue;purging.add(p.id);try{await col("photos").doc(p.id).delete();done++;for(const key of [p.sp==="drive"?null:p.aid,p.tid])if(key)try{await assets.delete(key)}catch(e){cleanup++;console.warn("Storage cleanup failed",e)}}catch(e){failed++;console.warn("Photo deletion failed",e)}finally{purging.delete(p.id)}}if(failed||cleanup)toast(failed?`${failed} items could not be deleted`:"Some storage cleanup failed");return {done,failed,cleanup}}
 function flip(fn){const f=()=>app.querySelectorAll(".mi[data-id]"),bf=new Map(),screen=document.getElementById("scr"),top=screen?.scrollTop||0,view=S.view;f().forEach(e=>bf.set(e.dataset.id,e.getBoundingClientRect()));fn();if(S.view!==view)return;const next=document.getElementById("scr");if(next)next.scrollTop=top;if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;f().forEach(e=>{const b=bf.get(e.dataset.id);if(!b)return;const a=e.getBoundingClientRect(),dx=b.left-a.left,dy=b.top-a.top;if(dx||dy)e.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:"none"}],{duration:260,easing:"cubic-bezier(.22,1,.36,1)"})})}
@@ -570,7 +612,7 @@ function upload(pre,options=null){
          status.dataset.started="1";
          status.textContent=`Uploading… ${pct}% (${(loaded/1048576).toFixed(1)}/${(total/1048576).toFixed(1)} MB)`;
         }
-       },transfer.signal);
+       },transfer.signal,{sign:false});
        break;
       }catch(error){
        if(!transfer.signal.aborted)throw error;
@@ -578,19 +620,15 @@ function upload(pre,options=null){
       }finally{controller=null}
      }
      if(!original)break;
-     if(status)status.textContent="Saving file details…";
-     // Finish metadata for a completed original, even when pause or cancel was pressed.
-     let w=0,h=0,th="",tid="",dur=0;
-     const thumbnail=file.type.startsWith("image/")?await mkThumb(file):await mkVThumb(file);
-     if(thumbnail){
-      ({w,h,dur=0}=thumbnail);
-      try{const uploaded=await assets.upload(thumbnail.file);th=uploaded.url;tid=uploaded.id}catch(_){}
-     }
-     const id=file._mikaPhotoId||="p"+(crypto.randomUUID?.()||Date.now()+"_"+Math.random().toString(36).slice(2,10));
-     const metadata=await PhotoMetadata.read(file);
-     await save(null,id,{...metadata,name:file.name,url:original.url,th,tid,aid:original.id,up:Date.now(),type:file.type,
-      size:original.sizeBytes||file.size,w,h,dur,cat:file.type.startsWith("video/")?"Motion":picked.category==="Auto"?await autoCat(file):picked.category,
-      date:metadata.date??(file.lastModified||Date.now()),fav:false,hash:await fpOf(file)},"photos");
+     // A completed original is saved even if optional previews or automatic categorization stall.
+     if(status)status.textContent="Preparing preview and metadata…";
+     const [{metadata,...details},hash]=await Promise.all([
+      prepareUploadDetails(file,assets,picked.category),optionalUploadDetail(()=>fpOf(file),""),
+     ]);
+     const id=file._mikaPhotoId;
+     if(status)status.textContent="Saving to MIKA library…";
+     await save(null,id,{...metadata,...details,name:file.name,url:original.url,aid:original.id,up:Date.now(),type:file.type,
+      size:original.sizeBytes||file.size,date:metadata.date??(file.lastModified||Date.now()),fav:false,hash},"photos");
      newIds.push(id);finished.push(file);done++;
      if(status)status.textContent="Done";
     }catch(error){

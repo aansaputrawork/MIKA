@@ -104,6 +104,16 @@ async function load(n){
 const rl=n=>{clearTimeout(TM[n]);TM[n]=setTimeout(()=>load(n).catch(()=>{}),250)};
 function watch(n,f,er){(L[n]=L[n]||[]).push(f);if(R[n])f(R[n]);else load(n).catch(er||(()=>{}));
 if(!RT.has(n)){RT.add(n);sb.channel("lumen_"+n).on("postgres_changes",{event:"*",schema:"public",table:n},()=>rl(n)).subscribe()}return()=>{}}
+async function writeDetails(run){
+ const request=new AbortController();
+ const error=new Error("Saving to MIKA library timed out.");
+ let timer;
+ const deadline=new Promise((_,reject)=>{
+  timer=setTimeout(()=>{request.abort(error);reject(error)},15000);
+ });
+ try{return await Promise.race([run(request.signal),deadline])}
+ finally{clearTimeout(timer)}
+}
 async function put(n,id,d){
  if(n==="settings" && id.startsWith("album-cover:")){
   const {error}=await sb.from(n).upsert({id,user_id:uid,data:d},{onConflict:"user_id,id"});
@@ -141,12 +151,19 @@ async function put(n,id,d){
  const row={id,user_id:owner,data,...cols};
  if(recoverable){setOr([...orph().filter(x=>x.id!==id),row])}
  try{
-  if((await sb.auth.getSession()).data.session?.user.id!==owner||uid!==owner)throw new Error("Account changed");
-  const{data:u,error:e1}=await sb.from(n).update({data,...cols}).eq("id",id).eq("user_id",owner).select("id");
-  if(e1)throw e1;
-  if(uid!==owner)throw new Error("Account changed");
-  if(!u.length){const{error}=await sb.from(n).insert(row);if(error)throw error}
-  if(uid!==owner)throw new Error("Account changed");
+  await writeDetails(async signal=>{
+   if((await sb.auth.getSession()).data.session?.user.id!==owner||uid!==owner)throw new Error("Account changed");
+   if(signal.aborted)throw signal.reason;
+   const {data:updated,error}=await sb.from(n).update({data,...cols}).eq("id",id).eq("user_id",owner).select("id").abortSignal(signal);
+   if(error)throw error;
+   if(uid!==owner)throw new Error("Account changed");
+   if(signal.aborted)throw signal.reason;
+   if(!updated.length){
+    const {error:insertError}=await sb.from(n).insert(row).abortSignal(signal);
+    if(insertError)throw insertError;
+   }
+   if(uid!==owner)throw new Error("Account changed");
+  });
   if(recoverable)setOr(orph().filter(x=>x.id!==id));
  }catch(e){
   if(recoverable){const err=new Error("File uploaded; metadata pending recovery");err.code="metadata_pending";err.cause=e;throw err}
@@ -309,7 +326,7 @@ async function matchesStoredFile(bucket,key,object,file,sha256,signal){
 }
 const uploads=new WeakMap();
 const AS={
- async upload(f,onProgress,signal){
+ async upload(f,onProgress,signal,{sign=true}={}){
   if(!navigator.onLine)throw off();
   const session=await ses(),owner=session.user.id;
   if(!f||!Number.isSafeInteger(f.size)||f.size<=0)throw new Error("Empty or invalid file");
@@ -401,8 +418,8 @@ const AS={
   }
   await checkOwner();
   let url="";
-  try{url=(await bucket.createSignedUrl(key,3600)).data?.signedUrl||""}catch(_){}
   if(!f._th)META.set(key,{prov:"supabase",bs:mode==="both"?"pending":"none",cid:mode==="both"?conn||null:null,sha256});
+  if(sign)try{url=(await bucket.createSignedUrl(key,3600)).data?.signedUrl||""}catch(_){}
   return{id:key,url,sizeBytes:f.size};
 
  },
