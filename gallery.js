@@ -378,10 +378,10 @@ window.LViewer=function(id,list,srcEl,opts={}){
    <div class=row data-location-row><span class=mu>Location</span><span class=v>${hasLoc(p)?`<button class=location-link data-map>${esc(placeOf(p))} ›</button>`:PhotoMetadata.isVideo(p)&&p.size&&window.readStoredVideoLocation?'<button class=chip data-video-gps>Read video GPS</button>':"No location available"}</span></div>
    ${al?row("Albums",al):""}
    ${stg?row("Storage",esc(stg)):""}
-  </div>${opts.readonly?"":'<button class=o data-alb style="margin-top:4px">Add to album…</button>'}</div></div>`);
+  </div>${opts.readonly?"":'<button type=button class=album-detail-action data-alb><span>Add to album</span><span aria-hidden=true>›</span></button>'}</div></div>`);
   document.body.append(s);
   s.onclick=e=>{if(e.target==s)return closeS(s);
-   if(e.target.closest("[data-alb]")){closeS(s);albumPick();return}
+   if(e.target.closest("[data-alb]")){closeS(s);pickMediaAlbum(p);return}
    if(e.target.closest("[data-category]")){
     closeS(s);
     sheet(CATS.slice(1).map(c=>`<button class=o data-x="${esc(c)}">${esc(c)}</button>`).join(""),async category=>{
@@ -422,8 +422,6 @@ window.LViewer=function(id,list,srcEl,opts={}){
  v.querySelectorAll("[data-i]").forEach(b=>b.onclick=detail);
 
  /* ----- aksi ----- */
- const albumPick=()=>{const p=cur();if(!S.albums.length){ask("New album","",n=>newAlbum(n,[p.id]));return}
-  sheet(S.albums.map(a=>`<button class=o data-x="${a.id}">${esc(a.name)}${(a.ids||[]).includes(p.id)?" ✓":""}</button>`).join(""),async x=>{const a=S.albums.find(z=>z.id==x);if(!a)return;const ids=a.ids||[],has=ids.includes(p.id),n=has?ids.filter(z=>z!=p.id):[...ids,p.id];await save(null,a.id,{...a,ids:n,cover:a.cover||p.id},"albums");toast(has?"Removed from "+a.name:"Added to "+a.name)})};
  const favBtn=v.querySelector("[data-f]");if(favBtn)favBtn.onclick=async()=>{const p=cur(),on=!p.fav;p.fav=on;info();
   const sv=v.querySelector("[data-f] svg");if(sv&&!reduce())sv.animate([{transform:"scale(1)"},{transform:"scale(1.4)"},{transform:"scale(1)"}],{duration:380,easing:"cubic-bezier(.22,1,.36,1)"});
   if(on&&!reduce()){const b=v.querySelector("[data-f]"),r=document.createElement("i");r.className="hring";b.append(r);setTimeout(()=>r.remove(),700)}

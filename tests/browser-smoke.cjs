@@ -257,6 +257,72 @@ async function run() {
     });
     await detailLayout(page.locator(".album-detail-screen > .mas"), 320);
     await page.setViewportSize({width:390,height:844});
+    await page.setViewportSize({width:320,height:700});
+    await page.evaluate(()=>{
+      const photo=S.photos[0];
+      window.albumPickerWrites=[];
+      db.doc=()=>({collection:()=>({doc:id=>({set:async row=>albumPickerWrites.push({id,row})})})});
+      S.albums=[{id:"compact",name:"Weekend",ids:[]},
+        {id:"long",name:"AlbumName".repeat(50),ids:[photo.id]},
+        ...Array.from({length:25},(_,i)=>({id:"remaining"+i,name:"Album "+i,ids:[]}))];
+      LViewer(photo.id,S.photos);
+    });
+    await viewer.locator("[data-i]").click();
+    const addAction=photoDetails.getByRole("button",{name:"Add to album"});
+    const detailHierarchy=await photoDetails.evaluate(panel=>{
+      const button=panel.querySelector("[data-alb]");
+      return [
+        getComputedStyle(panel.querySelector("h3")).fontSize,
+        getComputedStyle(button).fontSize,
+        getComputedStyle(panel.querySelector(".row .v")).fontSize,
+        Math.round(button.getBoundingClientRect().height),
+      ];
+    });
+    assert.deepEqual(detailHierarchy,["18px","14px","14px",44]);
+    await addAction.click();
+    const albumPicker = page.getByRole("dialog",{name:"Add to album"});
+    await photoDetails.waitFor({state:"detached"});
+    const pickerGeometry=await albumPicker.locator(":scope > div").evaluate(panel=>{
+      const {width,height}=panel.getBoundingClientRect(),list=panel.querySelector(".album-choices");
+      const short=list.querySelector('[data-x="compact"]'),long=list.querySelector('[data-x="long"]');
+      return {width,height,short:short.getBoundingClientRect().height,long:long.getBoundingClientRect().height,
+        scrolls:list.scrollHeight>list.clientHeight,overflow:list.scrollWidth>list.clientWidth};
+    });
+    assert.equal(pickerGeometry.width,288);
+    assert.ok(pickerGeometry.height<=460);
+    assert.equal(pickerGeometry.short,44);
+    assert.ok(pickerGeometry.long<=58);
+    assert.equal(pickerGeometry.scrolls,true);
+    assert.equal(pickerGeometry.overflow,false);
+    await page.setViewportSize({width:1100,height:850});
+    assert.equal(Math.round((await albumPicker.locator(":scope > div").boundingBox()).width),420);
+    await page.setViewportSize({width:320,height:700});
+    assert.equal(await albumPicker.locator('[data-x="long"]').getAttribute("aria-pressed"),"true");
+    await albumPicker.getByRole("button",{name:"Weekend"}).click();
+    await albumPicker.waitFor({state:"detached"});
+    await page.waitForFunction(()=>albumPickerWrites.some(write=>write.id==="compact"&&write.row.ids.length===1));
+    await viewer.locator("[data-i]").click();
+    await addAction.click();
+    assert.equal(await albumPicker.getByRole("button",{name:"Weekend"}).getAttribute("aria-pressed"),"true");
+    await albumPicker.getByRole("button",{name:"Weekend"}).click();
+    await albumPicker.waitFor({state:"detached"});
+    await page.waitForFunction(()=>albumPickerWrites.some(write=>write.id==="compact"&&!write.row.ids.length));
+    await viewer.locator("[data-c]").click();
+    await viewer.waitFor({state:"detached"});
+
+    await page.evaluate(()=>{
+      S.view="albsm";S.sm={t:"Photos",f:()=>true};
+      S.selOn=true;S.sel=new Set(S.photos.map(photo=>photo.id));render();
+    });
+    await page.locator("[data-sa]").click();
+    await albumPicker.getByRole("button",{name:"New album…"}).click();
+    const albumName=page.getByRole("textbox",{name:"Album name"});
+    await albumName.fill("New compact album");
+    const namePanel=page.locator(".album-name-sheet > div");
+    assert.equal(Math.round((await namePanel.boundingBox()).width),288);
+    await namePanel.getByRole("button",{name:"Save"}).click();
+    await page.waitForFunction(()=>albumPickerWrites.some(write=>write.row.name==="New compact album"&&write.row.ids.length===2));
+    await page.setViewportSize({width:390,height:844});
     await page.evaluate(() => {
       const deleted = {...S.photos[0],id:"trash-photo",del:Date.now()};
       S.trash=[deleted];
@@ -616,7 +682,7 @@ async function run() {
     assert.match(gestures.transform,/scale\(1\./);
     assert.equal(await page.locator("#map .pin").count(),1);
     assert.deepEqual(errors, []);
-    console.log("Browser smoke passed for library startup, calendar, viewer, People, EXIF and video GPS, smooth map pinch, viewer metadata, album layout and Back, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
+    console.log("Browser smoke passed for library startup, calendar, viewer, People, EXIF and video GPS, smooth map pinch, viewer metadata, proportional album picker, album layout and Back, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
   } finally {
     await browser?.close();
     server.close();

@@ -415,7 +415,17 @@ function bind(){
  $$("[data-dls]",e=>e.onclick=async()=>{const l=sp();if(!l.length)return toast("Select photos first");e.disabled=true;const ok=await dlPhotos(l);e.disabled=false;if(ok){toast("Saved");S.sel.clear();render()}});
  $$("[data-sf]",e=>e.onclick=async()=>{const l=sp();if(!l.length)return toast("Select photos first");const on=!l.every(p=>p.fav);for(const p of l)await save(null,p.id,{...p,fav:on},"photos");toast(on?"Added to Favorites":"Removed from Favorites");fin()});
  $$("[data-sd]",e=>e.onclick=()=>{const l=sp();if(!l.length)return toast("Select photos first");confirmDelete(l,()=>delPhotos(l,true),{title:l.length>1?`Delete ${l.length} items?`:(isVid(l[0])?"Delete video?":"Delete photo?"),sub:"They will be moved to Recently Deleted."})});
- $$("[data-sa]",e=>e.onclick=()=>{const l=sp();if(!l.length)return toast("Select photos first");sheet(S.albums.map(a=>`<button class=o data-x="${a.id}">${esc(a.name)}</button>`).join("")+`<button class=o data-x=new>New album…</button>`,async x=>{const ids=l.map(p=>p.id);if(x=="new"){ask("New album","",n=>{newAlbum(n,ids);fin()});return}{const a=S.albums.find(z=>z.id==x);await save(null,a.id,{...a,ids:[...new Set([...(a.ids||[]),...ids])],cover:a.cover||ids[0]},"albums")}toast("Added to album");fin()})});
+ $$("[data-sa]",e=>e.onclick=()=>{
+  const ids=sp().map(p=>p.id);
+  if(!ids.length)return toast("Select photos first");
+  albumPicker(async id=>{
+   if(id==="new"){newAlbum("",ids,fin);return}
+   const album=S.albums.find(entry=>entry.id===id);
+   if(!album)return;
+   await save(null,id,{...album,ids:[...new Set([...(album.ids||[]),...ids])],cover:album.cover||ids[0]},"albums");
+   toast("Added to album");fin();
+  },{allowNew:true});
+ });
  $$("[data-th]",e=>e.onclick=()=>{theme(e.dataset.th);render()});
  $$("[data-al]",e=>e.onclick=()=>{S.album=e.dataset.al;S.view="album";S.cat="All";render()});
  $$("[data-auto]",e=>e.onclick=()=>{const sm=SM["c_"+e.dataset.auto];if(sm){S.sm={...sm,key:"c_"+e.dataset.auto};S.view="albsm";S.cat="All"}else{S.q=e.dataset.auto;S.view="search"}render()});
@@ -458,8 +468,44 @@ function confirmDelete(l,cb,o={}){const n=l.length,im=l.slice(0,3),bg=im[0]?T(im
  const s=$(`<div class=dlg><div class=dc ${bg?`style="background-image:url('${bg}')"`:""}><span class=glass style="left:16px;top:16px">${n} ${n>1?"items":"item"}</span><div class=dstack>${im.map((p,i)=>{const k=i-(im.length-1)/2;return `<img src="${T(p)}" style="--r:${k*9}deg;--x:${k*30}px">`}).join("")}</div><div class=dt><b>${o.title||"Delete forever?"}</b><span>${o.sub||`${n>1?"These items":"This item"} can't be recovered.`}</span></div><div class=db><button class=dn>Cancel</button><button class=dx>${o.ok||"Delete"}</button></div></div></div>`);
  document.body.append(s);const cl=()=>{if(s.classList.contains("cl"))return;s.classList.add("cl");setTimeout(()=>s.remove(),320)};
  s.querySelector(".dn").onclick=cl;s.querySelector(".dx").onclick=()=>{cl();cb()};s.onclick=e=>{if(e.target==s)cl()}}
-function ask(title,val,cb){const s=$(`<div class=sheet><div><h3 style="margin-top:0">${title}</h3><input id=ai value="${esc(val||"")}" maxlength=60 style="margin-bottom:14px"><div style="display:flex;gap:8px"><button class=chip id=ac style="flex:1">Cancel</button><button class=btn id=ao style="flex:2">Save</button></div></div></div>`);document.body.append(s);const i=s.querySelector("#ai");setTimeout(()=>i.focus(),60);const ok=()=>{const v=i.value.trim();if(!v)return;closeS(s);cb(v)};s.querySelector("#ao").onclick=ok;s.querySelector("#ac").onclick=()=>closeS(s);i.onkeydown=e=>{if(e.key=="Enter")ok()};s.onclick=e=>{if(e.target==s)closeS(s)}}
-function newAlbum(name,ids=[]){const mk=async n=>{const id="a"+Date.now();await save(null,id,{name:n,ids,cover:ids[0]||""},"albums");toast("Album created")};name?mk(name):ask("New album","",mk)}
+function ask(title,val,cb){const s=$(`<div class=sheet><div><h3 style="margin-top:0">${title}</h3><input id=ai value="${esc(val||"")}" maxlength=60 style="margin-bottom:14px"><div style="display:flex;gap:8px"><button class=chip id=ac style="flex:1">Cancel</button><button class=btn id=ao style="flex:2">Save</button></div></div></div>`);document.body.append(s);const i=s.querySelector("#ai");setTimeout(()=>i.focus(),60);const ok=()=>{const v=i.value.trim();if(!v)return;closeS(s);cb(v)};s.querySelector("#ao").onclick=ok;s.querySelector("#ac").onclick=()=>closeS(s);i.onkeydown=e=>{if(e.key=="Enter")ok()};s.onclick=e=>{if(e.target==s)closeS(s)};return s}
+function albumPicker(onPick,{photoId,allowNew=false}={}){
+ const options=S.albums.map(album=>{
+  const included=(album.ids||[]).includes(photoId);
+  return `<button type=button class=album-choice data-x="${esc(album.id)}"${photoId?` aria-pressed="${included}"`:""}><span class=album-choice-name>${esc(album.name)}</span>${included?`<span class=album-choice-mark aria-hidden=true>${ico("check",16)}</span>`:""}</button>`;
+ }).join("");
+ const panel=sheet(`<header class=album-picker-heading><h3>Add to album</h3><button type=button data-picker-close aria-label="Close album picker">${ico("x",17)}</button></header><div class=album-choices>${options}</div>${allowNew?'<button type=button class="album-choice album-choice-new" data-x=new>New album…</button>':""}`,onPick);
+ panel.classList.add("album-picker");
+ panel.setAttribute("role","dialog");
+ panel.setAttribute("aria-modal","true");
+ panel.setAttribute("aria-label","Add to album");
+ panel.querySelector("[data-picker-close]").onclick=()=>closeS(panel);
+ return panel;
+}
+function pickMediaAlbum(photo){
+ if(!photo)return;
+ if(!S.albums.length)return newAlbum("",[photo.id]);
+ return albumPicker(async id=>{
+  const album=S.albums.find(entry=>entry.id===id);
+  if(!album)return;
+  const ids=album.ids||[],included=ids.includes(photo.id);
+  const next=included?ids.filter(item=>item!==photo.id):[...ids,photo.id];
+  await save(null,id,{...album,ids:next,cover:album.cover||photo.id},"albums");
+  toast(included?"Removed from "+esc(album.name):"Added to "+esc(album.name));
+ },{photoId:photo.id});
+}
+function newAlbum(name,ids=[],onCreated){
+ const create=async label=>{
+  const id="a"+Date.now();
+  await save(null,id,{name:label,ids,cover:ids[0]||""},"albums");
+  toast("Album created");
+  onCreated?.();
+ };
+ if(name)return create(name);
+ const panel=ask("New album","",create);
+ panel.classList.add("album-name-sheet");
+ panel.querySelector("#ai").setAttribute("aria-label","Album name");
+}
 function pick(a){const s=$(`<div class=sheet><div><h3 style="margin-top:0">Add to ${esc(a.name)}</h3><div class=mas>${S.photos.map(p=>`<img src="${T(p)}"${vta(p)} data-p="${p.id}" style="opacity:1">`).join("")}</div><button class=btn id=ok style="width:100%;margin-top:10px">Done</button></div></div>`);document.body.append(s);const sel=new Set(a.ids||[]);s.querySelectorAll("[data-p]").forEach(i=>{i.style.outline=sel.has(i.dataset.p)?"3px solid var(--on)":"";i.onclick=()=>{sel.has(i.dataset.p)?sel.delete(i.dataset.p):sel.add(i.dataset.p);i.style.outline=sel.has(i.dataset.p)?"3px solid var(--on)":""}});s.querySelector("#ok").onclick=async()=>{await save(null,a.id,{...a,ids:[...sel],cover:a.cover||[...sel][0]||""},"albums");closeS(s)}}
 function viewer(id,l,el){return window.LViewer?LViewer(id,l,el):viewerLegacy(id)}
 function viewerLegacy(id){IC.play="M7 4l13 8-13 8z";IC.pause="M8 5v14M16 5v14";
@@ -517,7 +563,7 @@ v.querySelectorAll("button").forEach(b=>{const k=Object.keys(b.dataset)[0];b.set
  st.addEventListener("pointerdown",()=>{if(ss)stopSS()});
  v.querySelector("[data-c]").onclick=()=>{stopSS();closeV(v)};
  const kd=e=>{if(!document.body.contains(v)){removeEventListener("keydown",kd);return}if(e.key=="Escape")closeV(v);if(e.key=="ArrowRight")st.scrollTo({left:(i+1)*st.clientWidth,behavior:"smooth"});if(e.key=="ArrowLeft")st.scrollTo({left:(i-1)*st.clientWidth,behavior:"smooth"})};addEventListener("keydown",kd);
- v.querySelector("[data-a]").onclick=()=>{const p=list[i];if(!S.albums.length){ask("New album","",n=>newAlbum(n,[p.id]));return}sheet(S.albums.map(a=>`<button class=o data-x="${a.id}">${esc(a.name)}${(a.ids||[]).includes(p.id)?" ✓":""}</button>`).join(""),async x=>{const a=S.albums.find(z=>z.id==x);if(!a)return;const ids=a.ids||[],has=ids.includes(p.id),n=has?ids.filter(z=>z!=p.id):[...ids,p.id];await save(null,a.id,{...a,ids:n,cover:a.cover||p.id},"albums");toast(has?"Removed from "+a.name:"Added to "+a.name)})};
+ v.querySelector("[data-a]").onclick=()=>pickMediaAlbum(list[i]);
  v.querySelector("[data-f]").onclick=async()=>{const p=list[i];p.fav=!p.fav;info();v.querySelector("[data-f] svg").animate([{transform:"scale(1)"},{transform:"scale(1.4)"},{transform:"scale(1)"}],{duration:380,easing:"cubic-bezier(.22,1,.36,1)"});await save(null,p.id,{...p},"photos")};
  v.querySelector("[data-d]").onclick=()=>dlPhotos([list[i]]);
  v.querySelector("[data-s]").onclick=async()=>{const p=list[i];if(/^data:/.test(p.url))return toast("Sharing isn't available for sample photos");const u=new URL(p.url,location.href).href;try{await navigator.share({title:p.name,url:u})}catch(e){if(e&&e.name=="AbortError")return;try{await navigator.clipboard.writeText(u);toast("Link copied")}catch(_){toast("Sharing isn't available here")}}};

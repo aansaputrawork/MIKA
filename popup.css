@@ -141,7 +141,23 @@
 .pvi .row .mu{flex:0 0 auto;font-size:13px;line-height:1.4;}
 .pvi .row .v{flex:1 1 auto;min-width:0;max-width:68%;font-size:14px;line-height:1.45;text-align:right;overflow-wrap:anywhere;}
 .pvi [data-rn]{flex:none;white-space:nowrap;}
-.pvi [data-alb]{width:100%;margin-top:16px!important;padding:13px 16px;border-radius:14px;text-align:center;background:var(--pg-fill);color:#fff;}
+/* Album actions share the details typography and compact picker rows. */
+.pvi .album-detail-action{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:8px 0;border-top:1px solid var(--pg-hair);text-align:left;font-size:14px;font-weight:550;line-height:1.4}
+.pvi .album-detail-action span:last-child{font-size:18px;font-weight:400;color:var(--mu)}
+.sheet:is(.album-picker,.album-name-sheet)>div{width:calc(100% - 32px);max-width:420px;padding:14px 20px max(14px,env(safe-area-inset-bottom,0px));border-radius:26px}
+.sheet.album-picker>div{display:flex;flex-direction:column;max-height:min(460px,75%);overflow:hidden}
+.album-picker-heading{display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px}
+.album-picker-heading button{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;margin-right:-10px;color:var(--mu)}
+.album-picker-heading h3,.album-name-sheet h3{margin:0;font-size:18px;font-weight:650;line-height:1.3;letter-spacing:-.02em}
+.album-choices{min-height:0;overflow:auto;overscroll-behavior:contain}
+.album-choices:empty{display:none}
+.album-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:8px 0;border-top:1px solid var(--pg-hair);text-align:left;font-size:14px;font-weight:500;line-height:1.35}
+.album-choice-name{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.album-choice-mark{display:grid;place-items:center;flex:0 0 20px}
+.album-choice-new{flex:none;font-weight:600}
+.album-name-sheet h3{margin-bottom:12px}
+.album-name-sheet input{min-height:44px;padding-block:9px}
+.album-name-sheet :is(.btn,.chip){min-height:44px;font-size:14px}
 @media(max-width:360px){
   .sheet.pvi>div{padding-left:26px;padding-right:26px;}
   .pvi .row{gap:10px;}
