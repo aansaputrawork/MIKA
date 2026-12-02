@@ -43,4 +43,4 @@ After updating the `drive` Edge Function in staging, run **Sync now** twice on t
 
 ## MIKA naming upgrade
 
-The app reads the original configuration and pending recovery entries during upgrade. Recovery entries are moved to the MIKA journal without dropping entries for other accounts. Migration `005_mika_storage_policy_name.sql` renames the existing Storage policy in place. Apply it to staging before production and run the two-account check above.
+The app reads the original configuration and pending recovery entries during upgrade. Recovery entries are moved to the MIKA journal without dropping entries for other accounts. Migration `005_mika_storage_policy_name.sql` records the version without modifying the managed Storage policy. The existing policy name is internal and its access rules are defined in `001_base_tables.sql`. Run the two-account check on staging before applying the release to production.
