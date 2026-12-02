@@ -53,5 +53,5 @@ function show(sb){return new Promise(done=>{
   if(!r.data.session){say("Check your email to confirm your account, then sign in.",true);return}
   el.remove();done(r.data.session)};
 })}
-window.LumenLogin={show};  // nama global dipertahankan agar adapter/admin tidak perlu diubah
+window.MikaLogin={show};
 })();

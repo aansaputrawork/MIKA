@@ -8,10 +8,10 @@ const source = readFileSync("supabase-adapter.js", "utf8");
 function adapter(getSession, login, services = {}) {
   let notify;
   let reloads = 0;
-  const window = { LUMEN_CONFIG: { SUPABASE_URL: "https://test.invalid", SUPABASE_ANON_KEY: "test" } };
+  const window = { MIKA_CONFIG: { SUPABASE_URL: "https://test.invalid", SUPABASE_ANON_KEY: "test" } };
   const client = { ...services, auth: { getSession, onAuthStateChange: callback => { notify = callback; } } };
   vm.runInNewContext(source, {
-    window, supabase: { createClient: () => client }, LumenLogin: { show: login },
+    window, supabase: { createClient: () => client }, MikaLogin: { show: login },
     history: { replaceState() {} }, location: { reload: () => { reloads++; } },
     setTimeout: callback => callback(), clearTimeout,
   });
@@ -101,7 +101,7 @@ test("combined upload commits the cloud original once and recovers metadata befo
     send() { transfers++; this.status = 200; this.onload(); }
   }
   const window = {
-    LUMEN_CONFIG: {SUPABASE_URL:"https://test.invalid", SUPABASE_ANON_KEY:"test"},
+    MIKA_CONFIG: {SUPABASE_URL:"https://test.invalid", SUPABASE_ANON_KEY:"test"},
     LDrive: {requestBackup:()=>{queued++;}, up(){ throw Error("Drive upload started before metadata commit"); }},
   };
   const client = {
@@ -180,7 +180,7 @@ test("large cloud uploads show live progress and keep their TUS session across r
     }
   }
   const tus={Upload:TusUpload};
-  const window={tus,LUMEN_CONFIG:{SUPABASE_URL:"https://abcdefghijklmnopqrst.supabase.co",SUPABASE_ANON_KEY:"test"}};
+  const window={tus,MIKA_CONFIG:{SUPABASE_URL:"https://abcdefghijklmnopqrst.supabase.co",SUPABASE_ANON_KEY:"test"}};
   const client={
     auth:{getSession:async()=>response(session("owner")),onAuthStateChange(){}},
     storage:{from:()=>({
@@ -221,7 +221,7 @@ async function conflictingUpload({same=true, referenced=false, deleted=false}={}
     }
   }
   const tus={Upload:TusUpload};
-  const window={tus,LUMEN_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
+  const window={tus,MIKA_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
   const client={
     auth:{getSession:async()=>response(session("owner")),onAuthStateChange(){}},
     storage:{from:()=>({
@@ -277,7 +277,7 @@ test("same name, size and date with different bytes gets a new key", async ()=>{
 });
 
 test("an automatic job switched to Cloud only reuses its already uploaded original", async()=>{
-  const window={LUMEN_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
+  const window={MIKA_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
   const client={auth:{getSession:async()=>response(session("owner")),onAuthStateChange(){}},storage:{from:()=>({})}};
   vm.runInNewContext(source,{window,supabase:{createClient:()=>client},navigator:{onLine:true}});
   const assets=await window.claude.use("assets");
@@ -287,4 +287,24 @@ test("an automatic job switched to Cloud only reuses its already uploaded origin
   const result=await assets.upload(file,undefined,undefined,{sign:false});
   assert.equal(result.id,key);
   assert.equal(job.attempt.scope,JSON.stringify(["owner","supabase",""]));
+});
+
+test("renames the recovery journal while preserving both accounts and reading old config", async()=>{
+ const owner={id:"media-a",user_id:"owner"},other={id:"media-b",user_id:"other"};
+ const store=new Map([
+  ["lumen_orphans",JSON.stringify([owner,other])],
+  ["mika_orphans",JSON.stringify([{...owner,data:{name:"newer"}}])],
+ ]);
+ const legacyConfig={SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"};
+ const window={LUMEN_CONFIG:legacyConfig};
+ const client={auth:{getSession:async()=>response(session("owner")),onAuthStateChange(){}}};
+ vm.runInNewContext(source,{
+  window,supabase:{createClient:()=>client},
+  localStorage:{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
+ });
+ await window.claude.use("user");
+ assert.equal(window.MIKA_CONFIG,legacyConfig);
+ assert.equal(window.LSB.orphans(),1);
+ assert.equal(store.has("lumen_orphans"),false);
+ assert.deepEqual(JSON.parse(store.get("mika_orphans")),[{...owner,data:{name:"newer"}},other]);
 });

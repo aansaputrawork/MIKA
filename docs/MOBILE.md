@@ -7,10 +7,10 @@ Status: **kerangka siap, belum pernah di-build** (butuh Android Studio / Xcode d
 2. `npm run android` / `npm run ios` membuka proyek native. Build & jalankan dari sana.
 
 ## Deep link login Google
-- Skema: `com.lumen.photos://login-callback`.
+- Skema: `com.mika.cloud://login-callback`.
 - Supabase → Authentication → URL Configuration → Redirect URLs: tambahkan skema di atas (dan alamat web Anda).
-- Android (`AndroidManifest.xml`, di `<activity>` utama): `<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="com.lumen.photos"/></intent-filter>`
-- iOS (`Info.plist`): `CFBundleURLTypes` dengan `CFBundleURLSchemes` = `com.lumen.photos`.
+- Android (`AndroidManifest.xml`, di `<activity>` utama): `<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="com.mika.cloud"/></intent-filter>`
+- iOS (`Info.plist`): `CFBundleURLTypes` dengan `CFBundleURLSchemes` = `com.mika.cloud`.
 - `features.js` sudah menangani `appUrlOpen` dan menukar `code` menjadi sesi; `login.js` membuka browser sistem lewat plugin Browser.
 
 ## Izin foto/video

@@ -1,5 +1,5 @@
 // Google Drive: pemanggil Edge Function, upload resumable, UI pengaturan, indikator.
-(()=>{const C=window.LUMEN_CONFIG||{};if(!window.sb)return;
+(()=>{const C=window.MIKA_CONFIG||{};if(!window.sb)return;
 const FN=(C.FUNCTIONS_URL||C.SUPABASE_URL+"/functions/v1").replace(/\/drive\/?$/,"")+"/drive"; // FUNCTIONS_URL boleh berakhiran /drive atau tidak
 const MSG={offline:"You're offline. Check your connection and try again.",not_connected:"Google Drive isn't connected. Connect it in Profile → Google Drive.",token_expired:"Your Google Drive session has expired. Reconnect it in Profile.",quota:"Your Google Drive is full. Free up some space and try again.",folder_missing:"The destination folder wasn't found. Choose another folder in Profile.",upload_failed:"Upload to Google Drive failed.",no_thumb:"No preview available.",unauthorized:"Your session has expired. Please sign in again.",cloud_quota:"MIKA Cloud storage quota reached.",too_large:"The file exceeds your plan's file size limit.",not_media:"The selected item is not a photo or video.",error:"Something went wrong."};
 const E=(c,m)=>Object.assign(new Error(m&&m!==c?m:(MSG[c]||c)),{code:c});
@@ -230,7 +230,7 @@ window.storagePicker=()=>{const enabled=automaticDrive(),o=ok(),L=live();
  const dc=L.length>1?`<label class=mu>Google Drive account</label><select id=dc style="margin-bottom:10px">${L.map(x=>`<option value="${esc(x.id)}" ${x.is_default?"selected":""}>${esc(x.email||"")}</option>`).join("")}</select>`:"";
  return `<label class=mu>Storage</label><select id=sm style="margin-bottom:6px"><option value=supabase>MIKA Cloud${enabled?" (automatic backup is ON)":""}</option><option value=both ${o?"":"disabled"}>MIKA Cloud + Google Drive</option><option value=drive ${o?"":"disabled"}>Google Drive only</option></select>${dc}${o?"":'<div class=mu style="font-size:12px;margin-bottom:6px">Connect Google Drive in Profile to use the Drive options.</div>'}`;
 };
-window.lMode=s=>{const m=(s.querySelector("#sm")||{}).value||"supabase";D.ff.length=0;D.uf=0;if(m==="drive"&&!ok()){toast(MSG[drives().some(x=>x.status=="expired")?"token_expired":"not_connected"]);return null}window.LUMEN_DRIVE=(s.querySelector("#dc")||{}).value||"";return m};
+window.lMode=s=>{const m=(s.querySelector("#sm")||{}).value||"supabase";D.ff.length=0;D.uf=0;if(m==="drive"&&!ok()){toast(MSG[drives().some(x=>x.status=="expired")?"token_expired":"not_connected"]);return null}window.MIKA_DRIVE=(s.querySelector("#dc")||{}).value||"";return m};
 window.lSuffix=()=>(D.ff.length?" · failed: "+D.ff.length:"")+(D.uf?" · Drive backup failed: "+D.uf:"");
 window.lAct=()=>{if(D.ff.length){const l=D.ff.splice(0),options=D.retryOptions;D.uf=0;return{l:"Retry",f:()=>upload(l,options)}}if(D.uf){D.uf=0;return{l:"Retry",f:()=>backup(S.photos.filter(p=>p.bs=="failed"))}}};
 const pendingBackups=new Map(),interruptedBackups=new Set();
@@ -635,7 +635,7 @@ D.catAll=async cid=>{
  scanControl();
  let n=0,skipped=0;
  const seen=new Set(),have=lib().dr,owner=D.uid,selected=new Set(folders);
- const checkpointKey="drive-changes:"+JSON.stringify([window.LUMEN_CONFIG?.SUPABASE_URL,owner,cid,[...folders].sort()]);
+ const checkpointKey="drive-changes:"+JSON.stringify([window.MIKA_CONFIG?.SUPABASE_URL,owner,cid,[...folders].sort()]);
  const request=async(action,body)=>{
   await scanCheckpoint(task);
   return call(action,{conn_id:cid,...body},task.controller.signal);

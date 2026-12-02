@@ -1,11 +1,36 @@
 // Adapter: menyediakan API window.claude.use("user"|"db"|"assets"|"downloads") di atas Supabase,
 // sehingga seluruh logika UI MIKA Photos yang lama tetap berjalan tanpa diubah.
-(()=>{const C=window.LUMEN_CONFIG||{};
+(()=>{const C=window.MIKA_CONFIG||window.LUMEN_CONFIG||{};
+window.MIKA_CONFIG=C;
 if(!C.SUPABASE_URL||!C.SUPABASE_ANON_KEY){window.claude=null;return}
 const sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"pkce"}});
 window.sb=sb;let uid,SP;const R={},L={},TM={},RT=new Set(),META=new Map();
-const OR="lumen_orphans",orph=()=>{try{if(!uid)return [];const a=JSON.parse(localStorage.getItem(OR)||"[]");return Array.isArray(a)?a.filter(r=>r.user_id===uid):[]}catch(e){return[]}},setOr=a=>{if(!uid)return;const old=JSON.parse(localStorage.getItem(OR)||"[]");if(!Array.isArray(old))throw new Error("Invalid recovery queue");localStorage.setItem(OR,JSON.stringify([...old.filter(r=>r.user_id!==uid),...a.filter(r=>r.user_id===uid)]))};
-const login=()=>LumenLogin.show(sb); // UI ada di login.js; autentikasi tetap Supabase (signInWithPassword/signUp)
+const OR="mika_orphans",LEGACY_OR="lumen_orphans";
+function recoveryRows(){
+ const read=key=>{
+  const rows=JSON.parse(localStorage.getItem(key)||"[]");
+  if(!Array.isArray(rows))throw new Error("Invalid recovery queue");
+  return rows;
+ };
+ const rows=read(OR);
+ if(localStorage.getItem(LEGACY_OR)==null)return rows;
+ const legacy=read(LEGACY_OR);
+ const byOwnerAndId=new Map([...legacy,...rows].map(row=>[JSON.stringify([row.user_id,row.id]),row]));
+ const merged=[...byOwnerAndId.values()];
+ // Keep the old journal if saving the renamed copy fails.
+ try{
+  localStorage.setItem(OR,JSON.stringify(merged));
+  localStorage.removeItem(LEGACY_OR);
+ }catch(_){}
+ return merged;
+}
+const orph=()=>{try{return uid?recoveryRows().filter(row=>row.user_id===uid):[]}catch(_){return[]}};
+const setOr=rows=>{
+ if(!uid)return;
+ const others=recoveryRows().filter(row=>row.user_id!==uid);
+ localStorage.setItem(OR,JSON.stringify([...others,...rows.filter(row=>row.user_id===uid)]));
+};
+const login=()=>MikaLogin.show(sb); // UI ada di login.js; autentikasi tetap Supabase (signInWithPassword/signUp)
 let authGeneration=0, observedOwner, reloading=false;
 function ses(){
  if(reloading)return Promise.reject(new Error("Session changed"));
@@ -103,7 +128,7 @@ async function load(n){
 }
 const rl=n=>{clearTimeout(TM[n]);TM[n]=setTimeout(()=>load(n).catch(()=>{}),250)};
 function watch(n,f,er){(L[n]=L[n]||[]).push(f);if(R[n])f(R[n]);else load(n).catch(er||(()=>{}));
-if(!RT.has(n)){RT.add(n);sb.channel("lumen_"+n).on("postgres_changes",{event:"*",schema:"public",table:n},()=>rl(n)).subscribe()}return()=>{}}
+if(!RT.has(n)){RT.add(n);sb.channel("mika_"+n).on("postgres_changes",{event:"*",schema:"public",table:n},()=>rl(n)).subscribe()}return()=>{}}
 async function writeDetails(run){
  const request=new AbortController();
  const error=new Error("Saving to MIKA library timed out.");
@@ -340,9 +365,9 @@ const AS={
   }
   await checkOwner();
 
-  const mode=(f._th||f._forceSupabase)?"supabase":(f._mode||window.LUMEN_MODE||"supabase"); // f._mode: dipakai backup otomatis/impor agar tidak bergantung pada pilihan global
+  const mode=(f._th||f._forceSupabase)?"supabase":(f._mode||window.MIKA_MODE||"supabase"); // f._mode: dipakai backup otomatis/impor agar tidak bergantung pada pilihan global
 
-  const selected=f._conn??window.LUMEN_DRIVE??"";
+  const selected=f._conn??window.MIKA_DRIVE??"";
   const conn=mode==="supabase"?"":window.LDrive?.uploadConnection?.(selected)||selected;
   const keyByMode=JSON.stringify([owner,mode,conn]);
   const previous=uploads.get(f)||f._mikaQueue?.job.attempt;

@@ -40,3 +40,7 @@ After updating the `drive` Edge Function in staging, run **Sync now** twice on t
 - [ ] Open a library with more than 1,000 items, load additional gallery pages, open a viewer, and test bulk selection. Use Xcode Instruments Allocations and Time Profiler to record cold launch, scrolling, and large video download memory on the device.
 - [ ] Check Photos permission copy, privacy disclosures for the release, production project configuration, the signing team for bundle ID `com.mika.cloud`, and the next build number before archiving.
 - [ ] In Xcode, select a generic iOS device, archive the release build, validate it in Organizer, and upload to App Store Connect. After processing, assign the build to the internal TestFlight group. [Apple’s Xcode distribution guide](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
+
+## MIKA naming upgrade
+
+The app reads the original configuration and pending recovery entries during upgrade. Recovery entries are moved to the MIKA journal without dropping entries for other accounts. Migration `005_mika_storage_policy_name.sql` renames the existing Storage policy in place. Apply it to staging before production and run the two-account check above.

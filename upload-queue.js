@@ -115,7 +115,7 @@
 
  window.UploadQueue={
   async init(account,onChange){
-   userId=account;owner=account?JSON.stringify([window.LUMEN_CONFIG?.SUPABASE_URL||"",account]):"";
+   userId=account;owner=account?JSON.stringify([window.MIKA_CONFIG?.SUPABASE_URL||"",account]):"";
    changed=onChange;await refresh();
   },
   count:()=>counts.get(owner)||0,

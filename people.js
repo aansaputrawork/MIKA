@@ -23,7 +23,7 @@
   });
  }
  async function start(uid) {
-  const key = JSON.stringify([window.LUMEN_CONFIG?.SUPABASE_URL||"",uid]);
+  const key = JSON.stringify([window.MIKA_CONFIG?.SUPABASE_URL||"",uid]);
   if (key === account) return;
   job?.abort();account=key;loaded=false;nextId=1;progress="";
   scanned.clear();groups.length=0;

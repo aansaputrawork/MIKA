@@ -22,7 +22,7 @@ html = f"""<!DOCTYPE html>
 </head><body><div id="app"></div>
 <!-- PREVIEW: single file, no server. Sign in with any email/password. Data lives in memory only (lost on refresh). The real code is in the project files. -->
 <script>
-window.LUMEN_CONFIG={{SUPABASE_URL:"https://preview.local",SUPABASE_ANON_KEY:"preview",FUNCTIONS_URL:"https://preview.local/fn"}};
+window.MIKA_CONFIG={{SUPABASE_URL:"https://preview.local",SUPABASE_ANON_KEY:"preview",FUNCTIONS_URL:"https://preview.local/fn"}};
 </script>
 <script>
 {pv("images.js")}{pv("video.js")}</script>

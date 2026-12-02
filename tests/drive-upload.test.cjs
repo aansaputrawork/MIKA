@@ -12,7 +12,7 @@ test("Drive retry keeps the original Drive account and reserved file ID", async 
     setRequestHeader() {}
     send() { requests++; this.onerror(); }
   }
-  const window = {LUMEN_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
+  const window = {MIKA_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
   window.sb = {};
   runInNewContext(readFileSync("drive.js","utf8"),{
     window, navigator:{onLine:true}, XMLHttpRequest:Transport,
@@ -57,7 +57,7 @@ async function resumableBackup({offline=false,acceptChunk=true}={}) {
       this.onload();
     }
   }
-  const window = {sb:{}, LUMEN_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
+  const window = {sb:{}, MIKA_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
   runInNewContext(readFileSync("drive.js","utf8"),{
     window, navigator, XMLHttpRequest:Transport, AbortController, DOMException,
     sb:{auth:{getSession:async()=>({data:{session:{access_token:"test"}}})}},
@@ -117,7 +117,7 @@ test("Drive backup stops when Google Drive confirms no forward progress", async 
 function driveScheduler({local=false,remote=local,photos=[],jobs=[],upload}={}){
   const calls=[],copies=[],sources=[],writes=[];
   const state=enabled=>({drives:[{id:"drive",is_default:true,status:"connected",auto_backup:enabled}]});
-  const window={sb:{},LUMEN_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"},
+  const window={sb:{},MIKA_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"},
     claude:{use:async()=>({upload:async file=>{
       sources.push(file._mode);
       return {id:"owner/cloud-file",url:"",sizeBytes:file.size};

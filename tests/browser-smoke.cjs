@@ -57,7 +57,7 @@ async function run() {
       if(localStorage.getItem("test-drive-reload")){
         window.sb={auth:{getSession:async()=>({data:{session:{access_token:"test",user:{id:"test"}}}})}};
         window.LSB={docs:()=>[],orphans:()=>0,loaded:()=>true,reload:async()=>[]};
-        window.LUMEN_CONFIG={SUPABASE_URL:location.origin,SUPABASE_ANON_KEY:"test"};
+        window.MIKA_CONFIG={SUPABASE_URL:location.origin,SUPABASE_ANON_KEY:"test"};
       }
     ` }));
     await page.route("**/features.js", route => route.fulfill({ contentType: "application/javascript", body: "" }));
@@ -197,9 +197,17 @@ async function run() {
       S.sm={t:"Large library",key:"large-test",f:()=>true};
       S.view="albsm";render();
     });
-    assert.equal(await page.locator("[data-library-grid] .mi").count(),96);
+    const virtualTiles=page.locator("[data-virtual-grid] .mi");
+    await virtualTiles.first().waitFor();
+    assert.ok(await virtualTiles.count()<96);
     await page.locator("[data-grid-more]").click();
-    assert.equal(await page.locator("[data-library-grid] .mi").count(),192);
+    assert.equal(await page.evaluate(()=>S.grid.limit),192);
+    await page.locator("#scr").evaluate(screen=>{screen.scrollTop=screen.scrollHeight});
+    await page.waitForFunction(()=>document.querySelector('[data-virtual-grid] [data-id="scale191"]'));
+    assert.equal(await page.locator('[data-virtual-grid] [data-id="scale0"]').count(),0);
+    assert.ok(await virtualTiles.count()<96);
+    await page.locator("#scr").evaluate(screen=>{screen.scrollTop=0});
+    await page.waitForFunction(()=>document.querySelector('[data-virtual-grid] [data-id="scale0"]'));
     await page.locator("[data-selb]").click();
     await page.locator("[data-sall]").click();
     assert.equal(await page.locator("#sc").textContent(),"1200");
@@ -588,7 +596,7 @@ async function run() {
     await page.evaluate(() => {
       window.sb={auth:{getSession:async()=>({data:{session:{access_token:"test",user:{id:"test"}}}})}};
       window.LSB={docs:()=>[],orphans:()=>0,loaded:()=>true,reload:async()=>[]};
-      window.LUMEN_CONFIG={SUPABASE_URL:location.origin, SUPABASE_ANON_KEY:"test"};
+      window.MIKA_CONFIG={SUPABASE_URL:location.origin, SUPABASE_ANON_KEY:"test"};
     });
     const driveCalls=[];
     let releaseFolder;
@@ -686,11 +694,11 @@ async function run() {
     assert.deepEqual(await page.evaluate(async()=>{
       await UploadQueue.init("other-account",rr);
       const other=UploadQueue.count();
-      const project=LUMEN_CONFIG.SUPABASE_URL;
-      LUMEN_CONFIG.SUPABASE_URL="https://other-project.invalid";
+      const project=MIKA_CONFIG.SUPABASE_URL;
+      MIKA_CONFIG.SUPABASE_URL="https://other-project.invalid";
       await UploadQueue.init("test",rr);
       const otherProject=UploadQueue.count();
-      LUMEN_CONFIG.SUPABASE_URL=project;
+      MIKA_CONFIG.SUPABASE_URL=project;
       await UploadQueue.init("test",rr);
       return [other,otherProject,UploadQueue.count()];
     }),[0,0,1]);

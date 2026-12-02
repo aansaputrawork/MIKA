@@ -63,7 +63,7 @@ Produksi: host di Netlify/Vercel/Cloudflare Pages/GitHub Pages.
 ## 5. Login Google (baru)
 1. Google Cloud → OAuth client **Web** (boleh yang sama dengan Drive, atau baru). Tambahkan Authorized redirect URI: `https://<PROJECT_REF>.supabase.co/auth/v1/callback`.
 2. Supabase → Authentication → Providers → **Google**: aktifkan, isi Client ID & Secret.
-3. Supabase → Authentication → URL Configuration: **Site URL** = alamat aplikasi; **Redirect URLs** = alamat aplikasi (dan `com.lumen.photos://login-callback` untuk aplikasi native).
+3. Supabase → Authentication → URL Configuration: **Site URL** = alamat aplikasi; **Redirect URLs** = alamat aplikasi (dan `com.mika.cloud://login-callback` untuk aplikasi native).
 4. Klien memakai alur PKCE (`?code=`), jadi tautan reset password dan login Google kembali ke halaman yang sama.
 Catatan: login Google (identitas) terpisah dari "Hubungkan Google Drive" (izin file). Keduanya perlu dihubungkan sendiri-sendiri.
 

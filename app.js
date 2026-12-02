@@ -25,9 +25,12 @@ function masonry(list){
  const limit=gridLimits.get(key)||GRID_PAGE;
  S.grid={key,list,limit};
  if(!list.length)return `<div class=empty>No photos here yet.<br>Tap Upload to add some.</div>`;
- const tiles=list.slice(0,limit).map(p=>`<div class="mi${S.sel.has(p.id)?" s":""}" data-id="${p.id}">${media(p)}${lBadge(p)}${p.fav?`<i class=fvb aria-label="Favorite">${ico("heart",11,"currentColor")}</i>`:""}${isVid(p)?"<i class=pb>▶</i>":""}<i class=ck><svg viewBox="0 0 24 24" width=14 height=14 fill=none stroke=#fff stroke-width=3.2 stroke-linecap=round stroke-linejoin=round><path d="M5 12l5 5 9-10"/></svg></i></div>`).join("");
- return `<div class=mas data-library-grid>${tiles}</div>${list.length>limit?'<button type=button class="chip grid-more" data-grid-more>Load more</button>':""}`;
+ const virtual=list.length>GRID_PAGE;
+ const tiles=virtual?"":list.map(libraryTile).join("");
+ return `<div class=mas data-library-grid${virtual?" data-virtual-grid":""}>${tiles}</div>${list.length>limit?'<button type=button class="chip grid-more" data-grid-more>Load more</button>':""}`;
 }
+const libraryTile=p=>`<div class="mi${S.sel.has(p.id)?" s":""}" data-id="${esc(p.id)}">${media(p)}${lBadge(p)}${p.fav?`<i class=fvb aria-label="Favorite">${ico("heart",11,"currentColor")}</i>`:""}${isVid(p)?"<i class=pb>▶</i>":""}<i class=ck><svg viewBox="0 0 24 24" width=14 height=14 fill=none stroke=#fff stroke-width=3.2 stroke-linecap=round stroke-linejoin=round><path d="M5 12l5 5 9-10"/></svg></i></div>`;
+
 IC.check="M5 12l5 5 9-10";IC.map="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11zM12 12a2.5 2.5 0 100-5 2.5 2.5 0 000 5z";IC.up="M12 16V4M7 9l5-5 5 5M5 20h14";IC.undo="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3";const closeS=s=>{if(s.classList.contains("cl"))return;s.classList.add("cl");setTimeout(()=>s.remove(),300)},closeV=v=>{if(v.classList.contains("cl"))return;v.classList.add("cl");setTimeout(()=>v.remove(),300)},anim=q=>document.querySelector(q)?.animate([{opacity:0,transform:"translateY(10px)"},{opacity:1,transform:"none"}],{duration:380,easing:"cubic-bezier(.22,1,.36,1)"});
 /* ===== Thumbnail video (poster) =====
    Video tidak punya thumbnail gambar, jadi sebelumnya <img> mengarah ke file video (rusak) dan <video> kosong di beberapa browser.
@@ -318,7 +321,7 @@ function render0(){
  const _n=`<div class="${screenClass}" id=scr>${S.demo&&v==="home"?'<div class=mu style="text-align:center;font-size:12px;padding-top:6px">Sample photos. Your own uploads replace them.</div>':""}${h}</div>${S.selOn?selBar():nav()}`;
  const map=v==="map"&&oldScreen?.querySelector("#map");
  const keepMap=map&&map._pointKey===mapPointKey(mapPoints());
- if(same&&S._n===_n&&S._routeHash===routeHash&&(v!=="map"||keepMap)){if(keepMap)initMap();window.DriveAlbums?.mount();return}
+ if(same&&S._n===_n&&S._routeHash===routeHash&&(v!=="map"||keepMap)){if(keepMap)initMap();window.DriveAlbums?.mount();bindVirtualGallery(S.grid);return}
  const snapshot=el=>({t:el.scrollTop,h:[...el.querySelectorAll(".hs,.pills")].map(x=>x.scrollLeft)});
  const scrollKey=JSON.stringify([v,v==="albdrive"?routeHash:v==="album"?S.album:v==="albsm"?S.sm?.key||S.sm?.t:v==="col"?[S.year,S.mon]:v==="me"?S.profileSection||"":v==="home"?S.year:""]);
  const scrolls=S._screenScrolls||(S._screenScrolls=new Map());
@@ -355,10 +358,10 @@ function render0(){
    }else content.insertBefore(node,position);
   }
   while(position&&!persistent.has(position)){const after=position.nextElementSibling;position.remove();position=after}
- }else if(same&&S._routeHash===routeHash&&["album","albsm"].includes(v)&&oldScreen?.querySelector(".mas")){
+ }else if(same&&S._routeHash===routeHash&&["album","albsm"].includes(v)&&oldScreen?.querySelector(".mas:not([data-virtual-grid])")){
   const tpl=document.createElement("template");tpl.innerHTML=_n;
   const fresh=tpl.content.querySelector("#scr"),oldGrid=oldScreen.querySelector(".mas"),newGrid=fresh.querySelector(".mas");
-  if(newGrid&&oldGrid.parentElement===oldScreen&&newGrid.parentElement===fresh){
+  if(newGrid&&!newGrid.hasAttribute("data-virtual-grid")&&oldGrid.parentElement===oldScreen&&newGrid.parentElement===fresh){
    const existing=new Map([...oldGrid.querySelectorAll(":scope > .mi[data-id]")].map(node=>[node.dataset.id,node]));
    const wanted=new Set([...newGrid.children].map(node=>node.dataset.id));
    for(const [id,node] of existing)if(!wanted.has(id)){node.remove();existing.delete(id)}
@@ -391,8 +394,17 @@ function render0(){
  }
  if(location.hash.slice(1)!==routeHash){try{location.hash=routeHash}catch(e){}}
 }
+function clickLibraryTile(element){
+ const id=element.dataset.id;
+ if(S.selOn){
+  S.sel.has(id)?S.sel.delete(id):S.sel.add(id);
+  element.classList.toggle("s",S.sel.has(id));
+  const count=document.getElementById("sc");if(count)count.textContent=S.sel.size;
+ }else viewer(id,element.closest("[data-library-grid]")?S.grid?.list:null,element.querySelector("img"));
+}
 function bind(){
  window.DriveAlbums?.mount();
+ bindVirtualGallery(S.grid);
  app.querySelectorAll("[data-cover]").forEach(button=>button.onclick=()=>{
   const album=S.view==="album"?S.albums.find(x=>x.id===S.album):null;
   if(album)AlbumCovers.edit(AlbumCovers.key("album",album.id),()=>S.photos.filter(p=>(album.ids||[]).includes(p.id)));
@@ -411,7 +423,7 @@ function bind(){
  $$("[data-menu]",e=>e.onclick=()=>sheet(`<button class=o data-x=open>Open ${MON[e.dataset.menu]}</button><button class=o data-x=alb>Save month as album</button>`,x=>{const i=+e.dataset.menu;if(x=="open"){S.mon=i;S.view="col";render()}else newAlbum(MON[i]+" "+S.year,inMon(S.year,i).map(p=>p.id))}));
  $$("[data-cat]",e=>e.onclick=()=>{S.cat=e.dataset.cat;const st=sc.scrollTop;const pl=app.querySelector(".pills")?.scrollLeft||0;render();document.getElementById("scr").scrollTop=st;const np=app.querySelector(".pills");if(np){np.style.scrollBehavior="auto";np.scrollLeft=pl;np.style.scrollBehavior="";app.querySelector(".pill.a")?.scrollIntoView({inline:"center",block:"nearest",behavior:"smooth"})}anim(".mas")});
  $$("[data-up]",e=>e.onclick=()=>window.uploadMenu?uploadMenu():upload());$$("[data-sort]",e=>e.onclick=()=>{S.asc=!S.asc;render();anim(".mc")});$$("[data-mon]",e=>e.onclick=()=>{S.year=+e.dataset.y;S.mon=+e.dataset.mon;S.view="col";S.cat="All";render()});const upd=()=>{const c=document.getElementById("sc");if(c)c.textContent=S.sel.size};
- $$("[data-id]",e=>e.onclick=()=>{if(S.selOn){const id=e.dataset.id;S.sel.has(id)?S.sel.delete(id):S.sel.add(id);e.classList.toggle("s");upd()}else viewer(e.dataset.id,e.closest("[data-library-grid]")?S.grid?.list:null,e.querySelector("img"))});
+ $$("[data-id]",element=>{if(!element.closest("[data-virtual-grid]"))element.onclick=()=>clickLibraryTile(element)});
  $$("[data-grid-more]",button=>button.onclick=()=>{
   if(!S.grid)return;
   const {key,limit}=S.grid;
@@ -630,7 +642,7 @@ function upload(pre,options=null){
    if(!netOK())return toast("Failed: Wi-Fi only upload is on. Connect to Wi-Fi to upload.");
    const mode=validDestination(options?.mode||lMode(s));
    if(!mode)return;
-   const selectedConn=options?.conn??window.LUMEN_DRIVE??"";
+   const selectedConn=options?.conn??window.MIKA_DRIVE??"";
    const conn=window.LDrive?.uploadConnection?.(selectedConn)||selectedConn;
    const picked={mode,conn,category:cat.value,targetAlbum:tgt,automatic:options?.automatic||false};
    button.disabled=true;button.textContent="Saving upload queue…";
