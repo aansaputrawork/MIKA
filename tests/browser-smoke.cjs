@@ -285,9 +285,20 @@ async function run() {
     const pickerGeometry=await albumPicker.locator(":scope > div").evaluate(panel=>{
       const {width,height}=panel.getBoundingClientRect(),list=panel.querySelector(".album-choices");
       const short=list.querySelector('[data-x="compact"]'),long=list.querySelector('[data-x="long"]');
+      const styles=getComputedStyle(short),glass=document.createElement("span");
+      glass.style.backgroundColor="var(--pg-fill)";
+      glass.style.borderColor="var(--pg-line)";
+      glass.style.position="absolute";
+      panel.append(glass);
+      const expected=getComputedStyle(glass);
       return {width,height,short:short.getBoundingClientRect().height,long:long.getBoundingClientRect().height,
-        scrolls:list.scrollHeight>list.clientHeight,overflow:list.scrollWidth>list.clientWidth};
+        scrolls:list.scrollHeight>list.clientHeight,overflow:list.scrollWidth>list.clientWidth,
+        glass:styles.backgroundColor===expected.backgroundColor&&styles.borderColor===expected.borderColor,
+        border:styles.borderTopWidth,radius:styles.borderTopLeftRadius};
     });
+    assert.equal(pickerGeometry.glass,true);
+    assert.equal(pickerGeometry.border,"1px");
+    assert.equal(pickerGeometry.radius,"12px");
     assert.equal(pickerGeometry.width,288);
     assert.ok(pickerGeometry.height<=460);
     assert.equal(pickerGeometry.short,44);
