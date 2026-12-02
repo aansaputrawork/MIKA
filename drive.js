@@ -233,17 +233,21 @@ window.storagePicker=()=>{const enabled=automaticDrive(),o=ok(),L=live();
 window.lMode=s=>{const m=(s.querySelector("#sm")||{}).value||"supabase";D.ff.length=0;D.uf=0;if(m==="drive"&&!ok()){toast(MSG[drives().some(x=>x.status=="expired")?"token_expired":"not_connected"]);return null}window.MIKA_DRIVE=(s.querySelector("#dc")||{}).value||"";return m};
 window.lSuffix=()=>(D.ff.length?" · failed: "+D.ff.length:"")+(D.uf?" · Drive backup failed: "+D.uf:"");
 window.lAct=()=>{if(D.ff.length){const l=D.ff.splice(0),options=D.retryOptions;D.uf=0;return{l:"Retry",f:()=>upload(l,options)}}if(D.uf){D.uf=0;return{l:"Retry",f:()=>backup(S.photos.filter(p=>p.bs=="failed"))}}};
-const pendingBackups=new Map(),interruptedBackups=new Set();
+const pendingBackups=new Map();
 const retryRequired=()=>new Set(cfg().driveBackupRetry||[]);
-function setRetryRequired(ids,required){
- const blocked=retryRequired();
+function setRetryRequired(ids,required,owner){
+ const blocked=new Set(cfg(owner).driveBackupRetry||[]);
+ if(![...ids].some(id=>blocked.has(id)!==required))return;
  for(const id of ids)required?blocked.add(id):blocked.delete(id);
- setCfg({driveBackupRetry:[...blocked]});
+ setCfg({driveBackupRetry:[...blocked]},owner);
+}
+function pausedDriveBackups(photos){
+ const blocked=retryRequired();
+ return photos.filter(p=>p.sp==="supabase"&&p.bs!=="done"&&blocked.has(p.id));
 }
 async function backup(l,o={}){
  if(D.busy||D.importing||!l.length||!D.uid)return;
  if(!navigator.onLine)return toast(MSG.offline);
- if(!o.silent)setRetryRequired(l.map(photo=>photo.id),false);
  const owner=D.uid,conn=dflt()?.id||"";
  D.busy=true;
  let n=0,bad=0,last;
@@ -259,7 +263,8 @@ async function backup(l,o={}){
   controls();
  },onCancel:()=>{
   task.cancelled=true;task.download?.abort();task.controller?.abort();task.wake?.();
-  for(const photo of l){AB.suspended.add(photo.id);interruptedBackups.delete(photo.id)}
+  for(const photo of l)AB.suspended.add(photo.id);
+  setRetryRequired(remaining,false,owner);
   LProg.controls(null);
  }});
  controls();
@@ -310,7 +315,10 @@ async function backup(l,o={}){
     const {data,error}=await transferStep(signal=>sb.from("photos").update({backup_drive_file_id:receipt.id,backup_status:"done",drive_conn_id:receipt.conn})
       .eq("user_id",owner).eq("id",p.id).is("backup_drive_file_id",null).is("deleted_at",null).select("id").abortSignal(signal));
     if(error)throw error;
-    remaining.delete(p.id);interruptedBackups.delete(p.id);
+    remaining.delete(p.id);
+    // The scheduler may still see the old pending row until the library reloads.
+    AB.tried.set(p.id,Date.now());
+    setRetryRequired([p.id],false,owner);
     if(!data.length)continue;
     pendingBackups.delete(key);
     await idb("del",key).catch(()=>{});
@@ -331,19 +339,16 @@ async function backup(l,o={}){
  }finally{
   if(autoBackupTask===task)autoBackupTask=null;
   if(o.automatic&&task.cancelled)for(const id of remaining)AB.tried.delete(id);
+  if(!task.cancelled&&["offline","drive_stalled"].includes(last?.code))setRetryRequired(remaining,true,owner);
   D.busy=false;
   if(navigator.onLine)LSB.reload("photos").catch(()=>{});
  }
  AB.msg=bad?`${n} backed up to Drive, ${bad} failed`:`${n} backed up to Drive`;R2();
  if(task.cancelled)LProg.done("Drive backup cancelled",`${n} already backed up`);
- else if(last?.code==="offline"){
-  LProg.fail("Drive backup interrupted","Reconnect, then tap Retry in Google Drive.");
-  for(const id of remaining){AB.tried.delete(id);interruptedBackups.add(id)}
-  rr();
- }else if(last?.code==="drive_stalled"){
-  setRetryRequired(remaining,true);
+ else if(last?.code==="offline"||last?.code==="drive_stalled"){
   AB.msg="Drive backup paused. Tap Retry to continue.";
-  LProg.fail("Drive backup paused",last.message);
+  if(last.code==="offline")LProg.fail("Drive backup interrupted","Reconnect, then tap Retry in Google Drive.");
+  else LProg.fail("Drive backup paused",last.message);
   rr();
  }else if(bad)LProg.fail(`${n} backed up, ${bad} failed`,last?.message);
  else LProg.done(`${n} photo${n===1?"":"s"} backed up to Google Drive`);
@@ -389,8 +394,8 @@ const A={
   D.requestBackup();
  },
  retry(){
-  const blocked=retryRequired();
-  backup(S.photos.filter(p=>p.sp==="supabase"&&p.bs!=="done"&&(p.bs==="failed"||p.bs==="pending"||blocked.has(p.id)||interruptedBackups.has(p.id))));
+   const paused=pausedDriveBackups(S.photos);
+   return backup(paused.length?paused:S.photos.filter(p=>p.sp==="supabase"&&(p.bs==="failed"||p.bs==="pending")));
  },
  all(){backup(S.photos.filter(p=>p.sp=="supabase"&&p.bs!="done"))},
  manual(){manualBackup()},
@@ -738,9 +743,9 @@ async function chooseSyncFolders(cid){
 // (2) HP → MIKA: pantau satu folder (File System Access API, Chrome/Edge desktop) dan terima foto yang dibagikan dari galeri (Share Target PWA).
 // Peramban TIDAK mengizinkan pemindaian galeri di latar belakang saat aplikasi tertutup; semua berjalan saat MIKA terbuka.
 const AB=D.ab={q:[],run:false,n:0,bad:0,msg:"",perm:"",skip:new Set(),tried:new Map(),suspended:new Set(),cap:false};
-const CK=()=>"mika_ab_"+(D.uid||""),DEF={dev:false,wifi:true,dest:"both",since:0,dirName:"",gal:false};
-const cfg=()=>{try{return{...DEF,...JSON.parse(localStorage.getItem(CK())||"{}")}}catch(e){return{...DEF}}};
-const setCfg=p=>{try{localStorage.setItem(CK(),JSON.stringify({...cfg(),...p}))}catch(e){}};
+const CK=(owner=D.uid)=>"mika_ab_"+(owner||""),DEF={dev:false,wifi:true,dest:"both",since:0,dirName:"",gal:false};
+const cfg=owner=>{try{return{...DEF,...JSON.parse(localStorage.getItem(CK(owner))||"{}")}}catch(e){return{...DEF}}};
+const setCfg=(p,owner)=>{try{localStorage.setItem(CK(owner),JSON.stringify({...cfg(owner),...p}))}catch(e){}};
 const dest=()=>cfg().dest==="both"&&automaticDrive()?"both":"supabase";
 const netOK=()=>{if(!navigator.onLine)return false;if(!cfg().wifi)return true;const c=navigator.connection;return!(c&&c.type&&!["wifi","ethernet","unknown"].includes(c.type))};
 const idb=(m,k,v)=>new Promise((res,rej)=>{const o=indexedDB.open("mika_ab",1);o.onupgradeneeded=()=>o.result.createObjectStore("h");o.onerror=()=>rej(o.error);
@@ -838,7 +843,7 @@ async function cloudSync(){
  const now=Date.now(),blocked=retryRequired();
  for(const [id,time] of AB.tried)if(now-time>=300000)AB.tried.delete(id);
  const eligible=()=>LSB.docs("photos").filter(p=>!p.del&&p.sp==="supabase"&&p.bs!=="done"&&p.url&&!AB.tried.has(p.id)&&!AB.suspended.has(p.id)&&!blocked.has(p.id));
- const explicit=eligible().filter(p=>p.driveRequested===true&&(p.bs==="pending"||interruptedBackups.has(p.id))&&live().some(d=>d.id===p.cid));
+ const explicit=eligible().filter(p=>p.driveRequested===true&&p.bs==="pending"&&live().some(d=>d.id===p.cid));
  if(explicit.length){
   explicit.forEach(p=>AB.tried.set(p.id,now));
   return backup(explicit,{silent:true});
@@ -909,7 +914,7 @@ const abRows=()=>{const c=cfg(),sup=!!window.showDirectoryPicker,B=(k,t)=>`<butt
  return h};
 window.backupSettingsRows=abRows;
 window.driveCard=()=>{const s=D.st,P=S.photos,done=P.filter(p=>p.sp=="supabase"&&p.bs=="done").length,fail=P.filter(p=>p.bs=="failed").length,todo=P.filter(p=>p.sp=="supabase"&&p.bs!="done").length,only=P.filter(p=>p.sp=="drive").length,L=drives();
- const blocked=retryRequired();
+ const paused=pausedDriveBackups(P).length;
  const R=(a,b,x="",d="")=>`<div class=row${x}><span${d?" class=rl":""}>${a}${d?`<small class=rdesc>${d}</small>`:""}</span>${b}</div>`,B=(k,t,id)=>`<button class=chip data-dr=${k}${id!=null?` data-id="${esc(id)}"`:""}>${t}</button>`;let h;
  if(!s)h=R("Status",'<span class=mu>Checking…</span>',' style="border:0"');
  else if(!L.length)h=R('<span class=dot></span>Not connected',B("connect","Connect"),' style="border:0"')+`<p class=mu style="font-size:12px;margin:4px 0 0">MIKA can browse the Google Drive files and folders you authorize. Your originals stay in Google Drive unless you explicitly upload or import them elsewhere. You can connect more than one Google account.</p>`;
@@ -922,9 +927,9 @@ window.driveCard=()=>{const s=D.st,P=S.photos,done=P.filter(p=>p.sp=="supabase"&
    +(!on?R("Connection",B("connect","Reconnect",d.id),' account-row style="border:0"'):L.length>1&&!d.is_default?R("Account",B("def","Make default",d.id),' account-row style="border:0"'):"")+`</div>`}).join("")
   +R("Add another Google Drive",B("connect","Add"))
   +R("Backup status",`<span class=mu>${done} backed up${only?` · ${only} Drive only`:""}${fail?` · <b style="color:var(--ac2)">${fail} failed</b>`:""}</span>`)
-  +(P.some(p=>p.bs!=="done"&&blocked.has(p.id))?R("Backup paused",'<span class=mu>Tap Retry to continue</span>'):"")
-  +(fail||todo?R(todo?`${todo} not backed up yet`:"",`<span style="display:flex;gap:6px">${fail||P.some(p=>p.bs==="pending"||blocked.has(p.id)||interruptedBackups.has(p.id))?B("retry","Retry"):""}${todo?B("all","Back up all"):""}</span>`):"")
+  +(fail||todo?R(todo?`${todo} not backed up yet`:"",`<span style="display:flex;gap:6px">${!paused&&(fail||P.some(p=>p.bs==="pending"))?B("retry","Retry"):""}${todo?B("all","Back up all"):""}</span>`):"")
   +(L.some(d=>d.status=="connected")?R("Manual backup",B("manual","Choose files")):"")
   +(LSB.orphans()?R("Pending details",B("orph","Recover")):"");
+ if(paused)h+=R(`Backup paused · ${paused}`,B("retry","Retry"));
  return`<div class=gp><div class=tt>Google Drive</div>${h}</div>`};
 })();
