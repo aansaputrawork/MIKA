@@ -98,29 +98,6 @@ function mapUI(){const geo=S.photos.filter(hasLoc),none=S.photos.length-geo.leng
  const gs=[...g.entries()].map(([n,l])=>({n,l})).sort((a,b)=>b.l.length-a.l.length);S._pl=gs;
  const rows=gs.map((x,i)=>{const c=x.l.find(p=>!isVid(p))||x.l[0];return `<div class=ar data-pl="${i}">${c&&!isVid(c)?`<img src="${T(c)}">`:`<span class=ph></span>`}<span style="flex:1">${esc(x.n)}</span><span class=mu>${x.l.length} ›</span></div>`}).join("")+(none?`<div class=ar data-pl=x><span class=ph style="display:grid;place-items:center;color:var(--mu)">${ico("map",20)}</span><span style="flex:1">No location</span><span class=mu>${none} ›</span></div>`:"");
  return `<div class="top ht"><span class=yl style="font-weight:700">Places</span><span class=mu style="padding-right:10px">${geo.length} with location</span></div><div class=mc><div id=map class=mapc></div><div class=sh style="margin-top:16px"><h3>Locations</h3><span class=mu>${gs.length}</span></div><div class=gp style="padding:4px 16px;margin-top:0">${rows||'<div class=empty style="padding:30px 10px">No locations yet.</div>'}</div></div>`}
-function initMap(){const el=document.getElementById("map");if(!el)return;const pts=S.photos.filter(hasLoc);
- if(!pts.length){el.style.cursor="default";el.innerHTML=`<div class=empty style="padding:44px 24px">No photos with location yet.<br>Upload JPEG photos that contain GPS data to see them here.</div>`;return}
- const MX=(lo,z)=>(lo+180)/360*256*2**z,MY=(la,z)=>{const s=Math.max(-.9999,Math.min(.9999,Math.sin(la*Math.PI/180)));return(.5-Math.log((1+s)/(1-s))/(4*Math.PI))*256*2**z},LO=(x,z)=>x/(256*2**z)*360-180,LA=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/(256*2**z))))*180/Math.PI,cl=(v,a,b)=>Math.max(a,Math.min(b,v));
- el.innerHTML=`<div class=tiles></div><div class=pins></div><div class=mz><button data-mz=1 aria-label="Zoom in">+</button><button data-mz=-1 aria-label="Zoom out">−</button><button data-mfit aria-label="Show all">⌖</button></div><span class=attr>© OpenStreetMap</span>`;
- const tl=el.querySelector(".tiles"),pn=el.querySelector(".pins"),cache=new Map();let V=S.mv,cls=[],raf=0,wl=0;
- const fit=()=>{const w=el.clientWidth||320,h=el.clientHeight||320;let a=90,b=-90,c=180,d=-180;pts.forEach(p=>{a=Math.min(a,p.lat);b=Math.max(b,p.lat);c=Math.min(c,p.lng);d=Math.max(d,p.lng)});let z=15;for(;z>2;z--){if(MX(d,z)-MX(c,z)<=w-110&&MY(a,z)-MY(b,z)<=h-110)break}V={lat:(a+b)/2,lng:(c+d)/2,z};S.mv=V};if(!V)fit();
- const draw=()=>{const w=el.clientWidth,h=el.clientHeight,z=V.z,n=2**z,cx=MX(V.lng,z),cy=MY(V.lat,z),X0=cx-w/2,Y0=cy-h/2;el.classList.toggle("dk",isDark());const need=new Set();
-  for(let ty=Math.floor(Y0/256);ty<=Math.floor((Y0+h)/256);ty++){if(ty<0||ty>=n)continue;for(let tx=Math.floor(X0/256);tx<=Math.floor((X0+w)/256);tx++){const wx=((tx%n)+n)%n,k=z+"/"+wx+"/"+ty,ck=k+"@"+tx;need.add(ck);let im=cache.get(ck);if(!im){im=new Image();im.draggable=false;im.alt="";im.onerror=()=>{im.style.visibility="hidden"};im.src=`https://tile.openstreetmap.org/${k}.png`;tl.append(im);cache.set(ck,im)}im.style.transform=`translate(${tx*256-X0}px,${ty*256-Y0}px)`}}
-  cache.forEach((im,k)=>{if(!need.has(k)){im.remove();cache.delete(k)}});
-  const g=new Map();pts.forEach(p=>{const x=MX(p.lng,z),y=MY(p.lat,z),k=Math.floor(x/60)+","+Math.floor(y/60);let c=g.get(k);if(!c){c={l:[],x:0,y:0};g.set(k,c)}c.l.push(p);c.x+=x;c.y+=y});
-  cls=[];let hh="";g.forEach(c=>{const x=c.x/c.l.length-X0,y=c.y/c.l.length-Y0;if(x<-60||y<-60||x>w+60||y>h+60)return;const i=cls.push(c)-1,im=c.l.find(p=>!isVid(p))||c.l[0];hh+=`<div class=pin data-pi="${i}" style="transform:translate(${(x-26).toFixed(1)}px,${(y-26).toFixed(1)}px);${isVid(im)?"":`background-image:url('${T(im)}')`}">${c.l.length>1?`<b>${c.l.length}</b>`:""}</div>`});pn.innerHTML=hh};
- const rd=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;if(document.body.contains(el))draw()})};
- const setC=(x,y)=>{V.lng=((LO(x,V.z)+540)%360)-180;V.lat=cl(LA(y,V.z),-80,80)};
- const zoomAt=(dz,fx,fy)=>{const w=el.clientWidth,h=el.clientHeight,z=V.z,z2=cl(z+dz,2,18);if(z2==z)return;const lo=LO(MX(V.lng,z)-w/2+fx,z),la=LA(MY(V.lat,z)-h/2+fy,z);V.z=z2;setC(MX(lo,z2)-fx+w/2,MY(la,z2)-fy+h/2);rd()};
- const pinTap=i=>{const c=cls[i];if(!c)return;if(c.l.length>1&&V.z<15){setC(c.x/c.l.length,c.y/c.l.length);V.z=Math.min(17,V.z+2);rd();return}const ids=new Set(c.l.map(p=>p.id)),ns=new Set(c.l.map(placeOf));S.sm={t:ns.size==1?[...ns][0]:c.l.length+" photos",f:p=>ids.has(p.id),back:"map"};S.view="albsm";S.cat="All";render()};
- const P=new Map();let mv=0,tgt=null,d0=0;
- el.onpointerdown=e=>{if(e.target.closest(".mz"))return;P.set(e.pointerId,{x:e.clientX,y:e.clientY});if(P.size==1){mv=0;tgt=e.target.closest(".pin")}else{tgt=null;const a=[...P.values()];d0=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}try{el.setPointerCapture(e.pointerId)}catch(_){}};
- el.onpointermove=e=>{const p=P.get(e.pointerId);if(!p)return;if(P.size==1){const dx=e.clientX-p.x,dy=e.clientY-p.y;mv=Math.max(mv,Math.abs(dx)+Math.abs(dy));if(mv>6){setC(MX(V.lng,V.z)-dx,MY(V.lat,V.z)-dy);p.x=e.clientX;p.y=e.clientY;rd()}}else{p.x=e.clientX;p.y=e.clientY;const a=[...P.values()],d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);if(d0){const r=d/d0;if(r>1.7){zoomAt(1,el.clientWidth/2,el.clientHeight/2);d0=d}else if(r<.6){zoomAt(-1,el.clientWidth/2,el.clientHeight/2);d0=d}}}};
- const up=e=>{const had=P.has(e.pointerId);P.delete(e.pointerId);if(had&&e.type=="pointerup"&&mv<=6&&tgt&&P.size==0)pinTap(+tgt.dataset.pi);if(P.size==0)tgt=null};el.onpointerup=up;el.onpointercancel=up;
- el.addEventListener("wheel",e=>{e.preventDefault();const t=Date.now();if(t-wl<180)return;wl=t;const r=el.getBoundingClientRect();zoomAt(e.deltaY<0?1:-1,e.clientX-r.left,e.clientY-r.top)},{passive:false});
- el.ondblclick=e=>{if(e.target.closest(".mz")||e.target.closest(".pin"))return;const r=el.getBoundingClientRect();zoomAt(1,e.clientX-r.left,e.clientY-r.top)};
- el.querySelectorAll("[data-mz]").forEach(b=>b.onclick=()=>zoomAt(+b.dataset.mz,el.clientWidth/2,el.clientHeight/2));el.querySelector("[data-mfit]").onclick=()=>{fit();rd()};
- try{new ResizeObserver(rd).observe(el)}catch(e){}draw()}
 async function mkThumb(f){
  let bitmap;
  try{
@@ -159,7 +136,7 @@ async function prepareUploadDetails(file,storage,category,thumbFallback){
   return signal.aborted||!thumbnail||typeof autoCat!=="function"?"Other":autoCat(thumbnail);
  },"Other");
  const [dimensions,uploaded,cat,metadata]=await Promise.all([
-  frame,preview,classification,optionalUploadDetail(()=>PhotoMetadata.read(file),{}),
+  frame,preview,classification,optionalUploadDetail(signal=>PhotoMetadata.read(file,signal),{}),
  ]);
  return {metadata,cat,w:dimensions?.w||0,h:dimensions?.h||0,dur:dimensions?.dur||0,
   th:uploaded?.url||"",tid:uploaded?.id||""};
@@ -323,7 +300,9 @@ function render0(){
  const driveDetail=v==="albdrive", routeHash=driveDetail?DriveAlbums.hash():v;
  const screenClass=`scr${v==="col"?" calendar-screen":""}${same?" st0":""}${S.selOn?" sm":""}${["album","albsm","albdrive"].includes(v)?" album-detail-screen":""}`;
  const _n=`<div class="${screenClass}" id=scr>${S.demo&&v==="home"?'<div class=mu style="text-align:center;font-size:12px;padding-top:6px">Sample photos. Your own uploads replace them.</div>':""}${h}</div>${S.selOn?selBar():nav()}`;
- if(same&&S._n===_n&&S._routeHash===routeHash){window.DriveAlbums?.mount();return}
+ const map=v==="map"&&oldScreen?.querySelector("#map");
+ const keepMap=map&&map._pointKey===mapPointKey(mapPoints());
+ if(same&&S._n===_n&&S._routeHash===routeHash&&(v!=="map"||keepMap)){if(keepMap)initMap();window.DriveAlbums?.mount();return}
  const snapshot=el=>({t:el.scrollTop,h:[...el.querySelectorAll(".hs,.pills")].map(x=>x.scrollLeft)});
  const scrollKey=JSON.stringify([v,v==="albdrive"?routeHash:v==="album"?S.album:v==="albsm"?S.sm?.key||S.sm?.t:v==="col"?[S.year,S.mon]:v==="me"?S.profileSection||"":v==="home"?S.year:""]);
  const scrolls=S._screenScrolls||(S._screenScrolls=new Map());
@@ -333,7 +312,15 @@ function render0(){
  S._scrollKey=scrollKey;
  S._v=v;S._n=_n;S._routeHash=routeHash;
  document.body.classList.toggle("hm",["home","alb","me","map"].includes(v));
- if(same&&v==="alb"&&oldScreen?.querySelector("[data-album-track]")){
+ if(same&&keepMap){
+  // Keep the map connected when a reverse-geocoded name updates the list.
+  const tpl=document.createElement("template");tpl.innerHTML=_n;
+  const content=tpl.content.querySelector("#scr");
+  oldScreen.firstElementChild.replaceWith(content.firstElementChild);
+  const mapShell=map.parentElement;
+  while(map.nextElementSibling)map.nextElementSibling.remove();
+  mapShell.append(...[...content.querySelector(".mc").children].slice(1));
+ }else if(same&&v==="alb"&&oldScreen?.querySelector("[data-album-track]")){
   const tpl=document.createElement("template");tpl.innerHTML=_n;
   const next=tpl.content.querySelector(".mc"),content=oldScreen.querySelector(".mc"),track=content.querySelector("[data-album-track]"),drive=content.querySelector("[data-drive-root]");
   oldScreen.className=screenClass;

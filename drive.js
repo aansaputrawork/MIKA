@@ -181,6 +181,34 @@ const VS={};
 window.vidSrc=async p=>{if(p.sp!="drive"&&p.url)return p.url;const id=p.aid||p.gid;if(!id)throw E("error","Video file not found");
  const key=JSON.stringify([D.uid,p.gconn||p.cid||p.drive_conn_id||"",id]);const h=VS[key];if(h&&h.e>Date.now())return h.u;
  const j=await call("stream_url",{conn_id:p.gconn||p.cid||p.drive_conn_id||"",file_id:id,mime:p.type||""});if(!j.url)throw E("error");VS[key]={u:j.url,e:Date.now()+5*36e5};return j.url};
+window.readStoredVideoLocation=async(p,signal)=>{
+ const cloud=p.sp!=="drive",refresh=window.LSB?.freshMediaURL;
+ let url=cloud?(p.url||await refresh?.(p)):await vidSrc(p);
+ let refreshed=false;
+ if(signal.aborted)return {};
+ if(!url)throw new Error("Video URL unavailable");
+ let failure;
+ const location=await PhotoMetadata.readVideoLocation(Number(p.size),async(start,end)=>{
+  try{
+   const options={headers:{Range:`bytes=${start}-${end-1}`},signal};
+   let response=await fetch(url,options);
+   if(cloud&&refresh&&!refreshed&&[400,401,403].includes(response.status)){
+    await response.body?.cancel();
+    refreshed=true;url=await refresh(p);
+    response=await fetch(url,options);
+   }
+   const range=response.headers.get("content-range");
+   const length=Number(response.headers.get("content-length"));
+   if(response.status!==206||(range&&!range.startsWith(`bytes ${start}-${end-1}/`))||(length&&length!==end-start)){
+    await response.body?.cancel();
+    throw new Error("Video metadata requires byte ranges");
+   }
+   return await response.arrayBuffer();
+  }catch(error){failure=error;throw error}
+ },signal);
+ if(failure)throw failure;
+ return location;
+};
 window.lBadge=p=>p.sp=="drive"?'<i class=lb>Drive</i>':p.bs=="done"?'<i class=lb>S + Drive</i>':p.bs=="failed"?'<i class="lb f">Backup failed</i>':p.bs==="pending"?'<i class=lb>Backup pending</i>':"";
 window.lLoc=p=>p.sp=="drive"?" · Google Drive":p.bs=="done"?" · Supabase + Drive":p.bs=="failed"?" · Supabase (Drive backup failed)":p.sp=="supabase"?" · Supabase":"";
 window.storagePicker=()=>{const d=dflt(),o=ok(),a=o&&d&&d.auto_backup,L=live();

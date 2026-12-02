@@ -375,7 +375,7 @@ window.LViewer=function(id,list,srcEl,opts={}){
    ${row("Size",mb(p.size))}
    ${camera?row("Camera",esc(camera)):""}
    ${row("Category",opts.readonly?esc(p.cat||"—"):`<button class=chip data-category>${esc(p.cat||"Uncategorized")}</button>`)}
-   ${hasLoc(p)?`<div class=row data-map style="cursor:pointer"><span class=mu>Location</span><span class=v>${esc(placeOf(p))} ›</span></div>`:row("Location","No location available")}
+   <div class=row data-location-row><span class=mu>Location</span><span class=v>${hasLoc(p)?`<button class=location-link data-map>${esc(placeOf(p))} ›</button>`:PhotoMetadata.isVideo(p)&&p.size&&window.readStoredVideoLocation?'<button class=chip data-video-gps>Read video GPS</button>':"No location available"}</span></div>
    ${al?row("Albums",al):""}
    ${stg?row("Storage",esc(stg)):""}
   </div>${opts.readonly?"":'<button class=o data-alb style="margin-top:4px">Add to album…</button>'}</div></div>`);
@@ -389,7 +389,36 @@ window.LViewer=function(id,list,srcEl,opts={}){
     });return;
    }
    if(e.target.closest("[data-rn]")){closeS(s);ask("Rename photo",p.name,async n=>{p.name=n;info();await save(null,p.id,{...p},"photos")});return}
-   if(e.target.closest("[data-map]")){closeS(s);pauseAll();S.mv={lat:p.lat,lng:p.lng,z:15};closeP();S.view="map";render()}}};
+   const gps=e.target.closest("[data-video-gps]");
+   if(gps){
+    gps.disabled=true;gps.textContent="Reading…";
+    const controller=new AbortController();
+    const timer=setTimeout(()=>{controller.abort();if(gps.isConnected){gps.disabled=false;gps.textContent="Retry GPS"}},8000);
+    (async()=>{
+     try{
+      const position=await readStoredVideoLocation(p,controller.signal);
+      if(controller.signal.aborted||!s.isConnected)return;
+      clearTimeout(timer);
+      if(!hasLoc(position)){gps.replaceWith("No GPS found");return}
+      const record=opts.readonly?null:S.photos.find(item=>item.id===p.id);
+      const shouldSave=record&&!hasLoc(record);
+      Object.assign(p,position);
+      s.querySelector("[data-location-row] .v").innerHTML=`<button class=location-link data-map>${esc(placeOf(p))} ›</button>`;
+      if(shouldSave){
+       Object.assign(record,position);
+       try{await save(null,record.id,{...record},"photos")}catch(_){}
+      }
+     }catch(_){gps.disabled=false;gps.textContent="Retry GPS"}
+     finally{clearTimeout(timer)}
+    })();
+    return;
+   }
+   if(e.target.closest("[data-map]")){
+    closeS(s);pauseAll();S.mv={lat:p.lat,lng:p.lng,z:15};
+    S.mapFocus=S.photos.some(item=>item.id===p.id)?null:p;
+    closeP();S.view="map";render();
+   }}};
+
  v.querySelectorAll("[data-i]").forEach(b=>b.onclick=detail);
 
  /* ----- aksi ----- */

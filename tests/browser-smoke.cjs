@@ -508,8 +508,68 @@ async function run() {
     await page.reload();
     await page.waitForFunction(()=>S.ready&&LDrive.uid==="test");
     assert.equal(await page.evaluate(()=>UploadQueue.count()),0);
+    const gpsVideo = await readFile("tests/fixtures/video-gps.mov");
+    const tileBytes = await readFile("www/icons/icon-192.png");
+    const gpsRanges = [];
+    await page.route("https://tile.openstreetmap.org/**", route=>route.fulfill({body:tileBytes,contentType:"image/png"}));
+    await page.route("**/fixture-gps.mov", route=>{
+      const range=route.request().headers().range;
+      const match=/^bytes=(\d+)-(\d+)$/.exec(range||"");
+      if(!match)return route.fulfill({status:200,body:gpsVideo,contentType:"video/quicktime"});
+      const start=Number(match[1]),end=Number(match[2]);
+      gpsRanges.push([start,end]);
+      return route.fulfill({
+        status:206,body:gpsVideo.subarray(start,end+1),contentType:"video/quicktime",
+        headers:{"content-range":`bytes ${start}-${end}/${gpsVideo.length}`, "content-length":String(end-start+1)},
+      });
+    });
+    await page.evaluate(({url,size})=>{
+      window.videoWrite=null;
+      db.doc=()=>({collection:()=>({doc:id=>({set:async data=>{window.videoWrite={id,data}}})})});
+      const clip={id:"gps-video",name:"GPS clip",type:"video/quicktime",size,url,sp:"supabase",date:Date.now()};
+      S.photos=[clip];
+      LViewer(clip.id,[clip]);
+    },{url:root+"/fixture-gps.mov",size:gpsVideo.length});
+    await viewer.locator("[data-i]").click();
+    await photoDetails.getByRole("button",{name:"Read video GPS"}).click();
+    await photoDetails.getByRole("button",{name:"-6.20, 106.80 ›"}).waitFor();
+    await page.waitForFunction(()=>window.videoWrite?.data.lat===-6.2);
+    assert.deepEqual(gpsRanges,[[0,gpsVideo.length-1]]);
+    await photoDetails.locator("[data-map]").click();
+    await page.locator("#map .pin").waitFor();
+    const gestures = await page.evaluate(async()=>{
+      const map=document.querySelector("#map"),rect=map.getBoundingClientRect(),pin=map.querySelector(".pin");
+      const cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;
+      const fire=(type,id,x)=>map.dispatchEvent(new PointerEvent(type,{
+        bubbles:true,pointerType:"touch",pointerId:id,button:0,clientX:cx+x,clientY:cy,
+      }));
+      const nextFrame=()=>new Promise(requestAnimationFrame);
+      fire("pointerdown",1,-50);fire("pointerdown",2,50);
+      fire("pointermove",1,-56);fire("pointermove",2,56);
+      await nextFrame();
+      const first=S.mv.z,center=S.mv.lng,transform=map.querySelector(".map-tile-layer").style.transform;
+      GEO[gk(-6.2,106.8)]="GPS Test Location";render();
+      const retained=document.querySelector("#map")===map&&map.querySelector(".pin")===pin;
+      fire("pointermove",1,-48);fire("pointermove",2,76);
+      await nextFrame();
+      const second=S.mv.z,translated=S.mv.lng;
+      fire("pointerup",2,76);fire("pointermove",1,-30);
+      const continuedPan=S.mv.lng,panZoom=S.mv.z;
+      fire("pointerup",1,-30);
+      await nextFrame();
+      return {first,second,center,translated,retained,transform,continuedPan,panZoom};
+    });
+    assert.ok(gestures.first>15&&gestures.first<16);
+    assert.ok(gestures.second>gestures.first&&gestures.second<16);
+    assert.ok(Math.abs(gestures.center-106.8)<0.000001);
+    assert.ok(gestures.translated<gestures.center);
+    assert.ok(gestures.continuedPan<gestures.translated);
+    assert.equal(gestures.panZoom,gestures.second);
+    assert.ok(gestures.retained);
+    assert.match(gestures.transform,/scale\(1\./);
+    assert.equal(await page.locator("#map .pin").count(),1);
     assert.deepEqual(errors, []);
-    console.log("Browser smoke passed for calendar, viewer, People, EXIF upload and viewer metadata, album layout and Back, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
+    console.log("Browser smoke passed for calendar, viewer, People, EXIF and video GPS, smooth map pinch, viewer metadata, album layout and Back, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
   } finally {
     await browser?.close();
     server.close();

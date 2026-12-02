@@ -34,3 +34,32 @@ test("normalizes Drive EXIF, including partial and invalid metadata", () => {
  assert.equal(metadata.cameraLabel({cameraMake:"Canon",cameraModel:"Canon EOS"}), "Canon EOS");
  assert.equal(metadata.cameraLabel(camera), "MIKA Test Camera 1");
 });
+
+for (const name of ["video-gps.mov", "video-gps-legacy.mov", "video-gps.mp4"]) {
+ test(`reads GPS from a real ${name} fixture`, async () => {
+  const bytes = fs.readFileSync(path.join(__dirname, "fixtures", name));
+  const file = new File([bytes], name);
+  const {lat,lng} = await metadata.read(file);
+  assert.ok(Math.abs(lat-coordinates.lat)<0.00002);
+  assert.ok(Math.abs(lng-coordinates.lng)<0.00002);
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), bytes);
+ });
+}
+
+test("finds MOV location after a large media payload using small byte ranges", async () => {
+ const bytes = fs.readFileSync(path.join(__dirname,"fixtures","video-gps.mov"));
+ const movie = bytes.subarray(bytes.indexOf("moov")-4);
+ const largePayloadLength = 500000000;
+ const header = Buffer.alloc(8);
+ header.writeUInt32BE(largePayloadLength);
+ header.write("mdat",4);
+ const ranges = [];
+ const location = await metadata.readVideoLocation(largePayloadLength+movie.length,(start,end)=>{
+  ranges.push([start,end]);
+  const range = new Uint8Array(end-start);
+  range.set(start===0?header:movie);
+  return range.buffer;
+ });
+ assert.deepEqual(location,coordinates);
+ assert.deepEqual(ranges,[[0,65536],[largePayloadLength,largePayloadLength+movie.length]]);
+});
