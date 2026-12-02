@@ -275,3 +275,16 @@ test("same name, size and date with different bytes gets a new key", async ()=>{
   assert.notEqual(paths[1],key);
   assert.equal(uploaded.id,paths[1]);
 });
+
+test("an automatic job switched to Cloud only reuses its already uploaded original", async()=>{
+  const window={LUMEN_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
+  const client={auth:{getSession:async()=>response(session("owner")),onAuthStateChange(){}},storage:{from:()=>({})}};
+  vm.runInNewContext(source,{window,supabase:{createClient:()=>client},navigator:{onLine:true}});
+  const assets=await window.claude.use("assets");
+  const key="owner/finished.jpg";
+  const job={automatic:true,attempt:{scope:JSON.stringify(["owner","both","drive"]),completed:key,key}};
+  const file={name:"finished.jpg",type:"image/jpeg",size:42,_mode:"supabase",_mikaQueue:{job}};
+  const result=await assets.upload(file,undefined,undefined,{sign:false});
+  assert.equal(result.id,key);
+  assert.equal(job.attempt.scope,JSON.stringify(["owner","supabase",""]));
+});

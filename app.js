@@ -542,20 +542,21 @@ function upload(pre,options=null){
   s.querySelector("#cs").append(cat);document.body.append(s);
   const dismiss=s.querySelector("#cn"),button=s.querySelector("#go");
   dismiss.onclick=cancel;
+  const validDestination=mode=>options?.automatic&&mode==="both"&&!LDrive.canAutoBackup(options.conn)?"supabase":mode;
   if(options){
    const storage=s.querySelector("#sm");
-   if(storage)storage.value=options.mode;
+   if(storage)storage.value=validDestination(options.mode);
    const account=s.querySelector("#dc");
    if(account)account.value=options.conn;
   }
   button.onclick=()=>UploadQueue.run(async()=>{
    if(!assets)return toast("Uploads need editor access to this page");
    if(!netOK())return toast("Failed: Wi-Fi only upload is on. Connect to Wi-Fi to upload.");
-   const mode=options?.mode||lMode(s);
+   const mode=validDestination(options?.mode||lMode(s));
    if(!mode)return;
    const selectedConn=options?.conn??window.LUMEN_DRIVE??"";
    const conn=window.LDrive?.uploadConnection?.(selectedConn)||selectedConn;
-   const picked={mode,conn,category:cat.value,targetAlbum:tgt};
+   const picked={mode,conn,category:cat.value,targetAlbum:tgt,automatic:options?.automatic||false};
    button.disabled=true;button.textContent="Saving upload queue…";
    try{await UploadQueue.prepare(fs,picked)}catch(error){
     button.disabled=false;button.textContent="Upload";
@@ -615,7 +616,7 @@ function upload(pre,options=null){
      const id=file._mikaPhotoId;
      if(status)status.textContent="Saving to MIKA library…";
      await save(null,id,{...metadata,...details,name:file.name,url:original.url,aid:original.id,up:Date.now(),type:file.type,
-      size:original.sizeBytes||file.size,date:metadata.date??(file.lastModified||Date.now()),fav:false,hash},"photos");
+      size:original.sizeBytes||file.size,date:metadata.date??(file.lastModified||Date.now()),fav:false,hash,driveRequested:mode==="both"&&!picked.automatic},"photos");
      newIds.push(id);finished.push(file);done++;
      if(status)status.textContent="Done";
     }catch(error){

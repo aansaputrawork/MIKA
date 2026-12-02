@@ -346,7 +346,15 @@ const AS={
   const conn=mode==="supabase"?"":window.LDrive?.uploadConnection?.(selected)||selected;
   const keyByMode=JSON.stringify([owner,mode,conn]);
   const previous=uploads.get(f)||f._mikaQueue?.job.attempt;
-  const attempt=previous?.scope===keyByMode?previous:{scope:keyByMode,drive:{}};
+  let previousScope;
+  if(mode==="supabase"&&f._mikaQueue?.job.automatic&&previous?.scope){
+   try{previousScope=JSON.parse(previous.scope)}catch(_){}
+  }
+  // Both modes upload the same Cloud original. Reuse its checkpoint when an
+  // automatic job is resumed after its Drive destination was switched off.
+  const downgrade=previousScope?.[0]===owner&&previousScope?.[1]==="both";
+  const attempt=previous?.scope===keyByMode||downgrade?previous:{scope:keyByMode,drive:{}};
+  attempt.scope=keyByMode;
   uploads.set(f,attempt);
   if(signal?.aborted)throw signal.reason||new DOMException("Upload stopped","AbortError");
 
