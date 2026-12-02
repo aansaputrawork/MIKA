@@ -94,9 +94,9 @@ async function run() {
     await page.locator('[data-library-state="error"]').waitFor();
     assert.equal(await page.locator("#scr").count(),0);
     await page.evaluate(()=>sessionStorage.setItem("library-retry-ready","1"));
-    await page.getByRole("button",{name:"Retry",exact:true}).click();
-    await page.waitForFunction(()=>S.ready);
-    assert.equal(await page.locator("#scr").count(),1);
+    await Promise.all([page.waitForEvent("load"),page.getByRole("button",{name:"Retry",exact:true}).click()]);
+    await page.locator("#scr").waitFor();
+    assert.ok(await page.evaluate(()=>S.ready));
     assert.equal(await page.locator(".album-title",{hasText:sampleAlbum.name}).count(),0);
     await page.goto(root);
     await page.waitForFunction(() => S.ready, undefined, {timeout:5000});
