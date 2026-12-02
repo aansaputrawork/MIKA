@@ -279,6 +279,10 @@ async function run() {
       ];
     });
     assert.deepEqual(detailHierarchy,["18px","14px","14px",44]);
+    const actionGlass=await addAction.evaluate(button=>{
+      const css=getComputedStyle(button);
+      return [css.backgroundColor,css.borderColor,css.borderTopWidth,css.borderTopLeftRadius];
+    });
     await addAction.click();
     const albumPicker = page.getByRole("dialog",{name:"Add to album"});
     await photoDetails.waitFor({state:"detached"});
@@ -296,6 +300,10 @@ async function run() {
         glass:styles.backgroundColor===expected.backgroundColor&&styles.borderColor===expected.borderColor,
         border:styles.borderTopWidth,radius:styles.borderTopLeftRadius};
     });
+    assert.deepEqual(await albumPicker.getByRole("button",{name:"Weekend"}).evaluate(button=>{
+      const css=getComputedStyle(button);
+      return [css.backgroundColor,css.borderColor,css.borderTopWidth,css.borderTopLeftRadius];
+    }),actionGlass);
     assert.equal(pickerGeometry.glass,true);
     assert.equal(pickerGeometry.border,"1px");
     assert.equal(pickerGeometry.radius,"12px");

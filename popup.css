@@ -142,7 +142,7 @@
 .pvi .row .v{flex:1 1 auto;min-width:0;max-width:68%;font-size:14px;line-height:1.45;text-align:right;overflow-wrap:anywhere;}
 .pvi [data-rn]{flex:none;white-space:nowrap;}
 /* Album actions share the details typography and compact picker rows. */
-.pvi .album-detail-action{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:8px 0;border-top:1px solid var(--pg-hair);text-align:left;font-size:14px;font-weight:550;line-height:1.4}
+.pvi .album-detail-action{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;margin-top:8px;padding:8px 0;text-align:left;font-size:14px;font-weight:550;line-height:1.4}
 .pvi .album-detail-action span:last-child{font-size:18px;font-weight:400;color:var(--mu)}
 .sheet:is(.album-picker,.album-name-sheet)>div{width:calc(100% - 32px);max-width:420px;padding:14px 20px max(14px,env(safe-area-inset-bottom,0px));border-radius:26px}
 .sheet.album-picker>div{display:flex;flex-direction:column;max-height:min(460px,75%);overflow:hidden}
@@ -152,9 +152,9 @@
 .album-choices{display:grid;gap:6px;min-height:0;overflow:auto;overscroll-behavior:contain}
 .album-choices:empty{display:none}
 .album-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:8px 0;border-top:1px solid var(--pg-hair);text-align:left;font-size:14px;font-weight:500;line-height:1.35}
-.album-choices .album-choice{padding-inline:12px;border:1px solid var(--pg-line);border-radius:12px;background:var(--pg-fill)}
-.album-choices .album-choice:active{background:var(--pg-hair)}
-.album-choices .album-choice:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+:is(.album-choices .album-choice,.pvi .album-detail-action){padding-inline:12px;border:1px solid var(--pg-line);border-radius:12px;background:var(--pg-fill)}
+:is(.album-choices .album-choice,.pvi .album-detail-action):active{background:var(--pg-hair)}
+:is(.album-choices .album-choice,.pvi .album-detail-action):focus-visible{outline:2px solid currentColor;outline-offset:-3px}
 .album-choice-name{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .album-choice-mark{display:grid;place-items:center;flex:0 0 20px}
 .album-choice-new{flex:none;font-weight:600}
