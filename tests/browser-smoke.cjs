@@ -38,8 +38,18 @@ async function run() {
     const root = `http://127.0.0.1:${server.address().port}`;
     await page.route("**/*", route => route.request().url().startsWith(root) ? route.continue() : route.abort());
     await page.route("**/supabase-adapter.js", route => route.fulfill({ contentType: "application/javascript", body: `
+      const libraryTest=new URLSearchParams(location.search).get("library-test");
+      window.librarySnapshots={};
+      if(libraryTest==="slow"){
+        const timeout=window.setTimeout;
+        window.setTimeout=(fn,delay,...args)=>timeout(fn,delay===15000?100:delay,...args);
+      }
       window.claude={use:async name=>name==="user"?{id:async()=>"test",me:async()=>({})}:{
-        doc:()=>({collection:()=>({doc:()=>({onSnapshot:()=>{}}),onSnapshot:callback=>callback({docs:[]})})})
+        doc:()=>({collection:table=>({doc:()=>({onSnapshot:()=>{}}),onSnapshot:(callback,error)=>{
+          if(libraryTest&&!sessionStorage.getItem("library-retry-ready")&&(table==="photos"||table==="albums")){
+            librarySnapshots[table]={callback,error};
+          }else callback({docs:[]});
+        }})})
       }};
       window.LDrive={init(){},albumDrives:()=>[]};
       window.lBadge=()=>"";
@@ -51,6 +61,43 @@ async function run() {
       }
     ` }));
     await page.route("**/features.js", route => route.fulfill({ contentType: "application/javascript", body: "" }));
+    const releaseLibrary = (table, docs) => page.evaluate(([name,records]) => {
+      librarySnapshots[name].callback({docs:records.map(({id,...data})=>({id,data:()=>data}))});
+    },[table,docs]);
+    const sampleAlbum={id:"test-startup-album",name:"Album loaded after login",ids:[]};
+    for(const first of ["albums","photos"]){
+      await page.goto(root+`?library-test=${first}#alb`);
+      await page.waitForFunction(()=>librarySnapshots.albums&&librarySnapshots.photos);
+      await releaseLibrary(first,first==="albums"?[sampleAlbum]:[]);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await page.locator("#app [data-library-state]").getAttribute("data-library-state"),"loading");
+      assert.equal(await page.locator("#scr, .nav").count(),0);
+      await releaseLibrary(first==="albums"?"photos":"albums",first==="albums"?[]:[sampleAlbum]);
+      await page.locator(".album-title",{hasText:sampleAlbum.name}).waitFor();
+    }
+    assert.match(await page.locator("[data-drive-root]").textContent(),/Loading Google Drive/);
+    await page.evaluate(()=>{LDrive.st={drives:[]};render()});
+    assert.match(await page.locator("[data-drive-root]").textContent(),/Connect Google Drive/);
+
+    await page.goto(root+"?library-test=slow#alb");
+    await page.waitForFunction(()=>librarySnapshots.albums&&librarySnapshots.photos);
+    await page.locator('[data-library-state="slow"]').waitFor();
+    assert.equal(await page.locator("#scr").count(),0);
+    await releaseLibrary("photos",[]);
+    await releaseLibrary("albums",[sampleAlbum]);
+    await page.locator(".album-title",{hasText:sampleAlbum.name}).waitFor();
+
+    await page.goto(root+"?library-test=error#alb");
+    await page.waitForFunction(()=>librarySnapshots.albums&&librarySnapshots.photos);
+    await releaseLibrary("photos",[]);
+    await page.evaluate(()=>librarySnapshots.albums.error(new Error("fixture failure")));
+    await page.locator('[data-library-state="error"]').waitFor();
+    assert.equal(await page.locator("#scr").count(),0);
+    await page.evaluate(()=>sessionStorage.setItem("library-retry-ready","1"));
+    await page.getByRole("button",{name:"Retry",exact:true}).click();
+    await page.waitForFunction(()=>S.ready);
+    assert.equal(await page.locator("#scr").count(),1);
+    assert.equal(await page.locator(".album-title",{hasText:sampleAlbum.name}).count(),0);
     await page.goto(root);
     await page.waitForFunction(() => S.ready, undefined, {timeout:5000});
     await page.evaluate(() => {
@@ -569,7 +616,7 @@ async function run() {
     assert.match(gestures.transform,/scale\(1\./);
     assert.equal(await page.locator("#map .pin").count(),1);
     assert.deepEqual(errors, []);
-    console.log("Browser smoke passed for calendar, viewer, People, EXIF and video GPS, smooth map pinch, viewer metadata, album layout and Back, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
+    console.log("Browser smoke passed for library startup, calendar, viewer, People, EXIF and video GPS, smooth map pinch, viewer metadata, album layout and Back, Drive thumbnails, Trash recovery, upload and download controls, selected-folder sync, and upload resume after reload.");
   } finally {
     await browser?.close();
     server.close();

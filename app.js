@@ -254,7 +254,14 @@ function render(){
  screen.animate([{opacity:tab?.82:.88},{opacity:1}],{duration:tab?180:220,easing:"cubic-bezier(.22,1,.36,1)"});
 }
 function render0(){
- if(!S.ready){app.innerHTML=`<div class=empty style="padding-top:40vh">Loading your library…</div>`;return}
+ if(!S.ready){
+  const state=S.libraryIssue||"loading";
+  if(app.firstElementChild?.dataset.libraryState===state)return;
+  const message=state==="error"?"Couldn't load your library.":state==="slow"?"Still loading your library…":"Loading your library…";
+  app.innerHTML=`<div class="empty library-state" data-library-state="${state}"><p role="${state==="error"?"alert":"status"}">${message}</p>${state==="loading"?"":'<button class=chip data-library-retry>Retry</button>'}</div>`;
+  app.querySelector("[data-library-retry]")?.addEventListener("click",()=>location.reload());
+  return;
+ }
  const v=S.view;let h="";if(!["col","album","albsm","albtrash"].includes(v)){S.selOn=false;S.sel.clear()}else if(v=="albtrash"&&!S.selOn)S.selOn=true;
  if(v=="home"){
   const yrs=[...new Set([S.year,new Date().getFullYear(),...S.photos.map(p=>D(p).getFullYear())])].sort((a,b)=>b-a);
@@ -707,20 +714,26 @@ let _r=0;const rr=()=>{if(_r)return;_r=requestAnimationFrame(()=>{_r=0;render()}
  try{me=await u.me()}catch(e){}
  S.me={name:me.name||"",email:me.email||""};
 
- // Tunggu snapshot awal Photos dan Albums sebelum menampilkan empty state.
- let photosLoaded=false,albumsLoaded=false,loadFallback;
- const readyIfLoaded=()=>{
-  if(photosLoaded||albumsLoaded){
-   clearTimeout(loadFallback);
+ // Empty states are only meaningful after both initial snapshots succeed.
+ const pending=new Set(["photos","albums"]);
+ const loadTimeout=setTimeout(()=>{
+  if(!S.ready&&!S.libraryIssue){S.libraryIssue="slow";rr()}
+ },15000);
+ const received=collection=>{
+  pending.delete(collection);
+  if(!pending.size){
+   clearTimeout(loadTimeout);
+   S.libraryIssue="";
    S.ready=true;
    rr();
   }
  };
- loadFallback=setTimeout(()=>{
-  // Fallback agar aplikasi tidak terus-menerus menampilkan loading jika koneksi gagal.
-  S.ready=true;
-  render();
- },4000);
+ const initialLoadFailed=()=>{
+  if(!S.ready){
+   S.libraryIssue="error";
+   rr();
+  }
+ };
 
  col("profile").doc("me").onSnapshot(s=>{
   if(s.data?.())S.me={...S.me,...s.data()};
@@ -746,23 +759,15 @@ let _r=0;const rr=()=>{if(_r)return;_r=requestAnimationFrame(()=>{_r=0;render()}
 
   const old=S.trash.filter(p=>Date.now()-p.del>30*864e5);
   if(old.length)purge(old);
-  photosLoaded=true;
-  readyIfLoaded();
- },()=>{
-  S.demo=false;
-  S.photos=[];
-  S.trash=[];
-  photosLoaded=true;
-  readyIfLoaded();
- });
+  received("photos");
+ },initialLoadFailed);
 
  col("albums").onSnapshot(s=>{
   S.albums=s.docs.map(x=>({id:x.id,...x.data()}));
-  albumsLoaded=true;
-  readyIfLoaded();
- },()=>{
-  S.albums=[];
-  albumsLoaded=true;
-  readyIfLoaded();
- });
-})();
+  received("albums");
+ },initialLoadFailed);
+
+})().catch(error=>{
+ console.warn("MIKA library startup failed",error);
+ if(!S.ready){S.libraryIssue="error";render()}
+});

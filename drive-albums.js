@@ -164,7 +164,11 @@
   if (S.view === "alb" && rootSlot?.isConnected) {
    const ds = drives();
    if (!ds.length) {
-    setContent(rootSlot, '<div class=sh><h3>Gdrive Albums</h3></div><div class=dalb-empty>Connect Google Drive in Profile to see its folders here.</div>');
+    const message = !D.st ? 'Loading Google Drive…' : D.st.err
+     ? "Couldn't check Google Drive. <button class=chip data-dalb=check>Retry</button>"
+     : 'Connect Google Drive in Profile to see its folders here.';
+    delete rootSlot.dataset.account;
+    setContent(rootSlot, `<div class=sh><h3>Gdrive Albums</h3></div><div class=dalb-empty>${message}</div>`);
     return;
    }
    if (!ds.some(d => d.id === account)) account = (ds.find(d => d.is_default) || ds[0]).id;
@@ -316,6 +320,7 @@
  document.addEventListener("click", e => {
   const button = e.target.closest("[data-dalb]");
   if (!button) return;
+  if (button.dataset.dalb === "check") { D.refresh(); return; }
   const inDetail = S.view === "albdrive", conn = inDetail ? route.conn : account;
   const id = inDetail ? current().id : "root", p = page(conn, id);
   const folder = folders(p).find(f => f.id === button.dataset.gid);
