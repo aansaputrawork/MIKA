@@ -33,7 +33,7 @@ private final class MikaBridgeViewController: CAPBridgeViewController {
 public final class MikaVideoTransfer: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "MikaVideoTransfer"
     public let jsName = "MikaVideoTransfer"
-    public let pluginMethods = [
+    public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "discard", returnType: CAPPluginReturnPromise)
