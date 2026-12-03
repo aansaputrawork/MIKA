@@ -139,7 +139,8 @@ async function writeDetails(run){
  try{return await Promise.race([run(request.signal),deadline])}
  finally{clearTimeout(timer)}
 }
-async function put(n,id,d){
+const drivePromotion=(query,source)=>query.is("deleted_at",null).is("storage_path",null).eq("google_drive_file_id",source);
+async function put(n,id,d,driveOrigin){
  if(n==="settings" && id.startsWith("album-cover:")){
   const {error}=await sb.from(n).upsert({id,user_id:uid,data:d},{onConflict:"user_id,id"});
   if(error)throw error;
@@ -174,16 +175,19 @@ async function put(n,id,d){
  const recoverable=n==="photos"&&!!META.get(d.aid)&&!!(cols.storage_path||cols.google_drive_file_id);
  if(recoverable&&META.get(d.aid)?.sha256)data={...data,sha256:META.get(d.aid).sha256};
  const row={id,user_id:owner,data,...cols};
- if(recoverable){setOr([...orph().filter(x=>x.id!==id),row])}
+ if(recoverable){setOr([...orph().filter(x=>x.id!==id),driveOrigin?{...row,_driveOrigin:driveOrigin}:row])}
  try{
   await writeDetails(async signal=>{
    if((await sb.auth.getSession()).data.session?.user.id!==owner||uid!==owner)throw new Error("Account changed");
    if(signal.aborted)throw signal.reason;
-   const {data:updated,error}=await sb.from(n).update({data,...cols}).eq("id",id).eq("user_id",owner).select("id").abortSignal(signal);
+   let update=sb.from(n).update({data,...cols}).eq("id",id).eq("user_id",owner);
+   if(driveOrigin)update=drivePromotion(update,driveOrigin);
+   const {data:updated,error}=await update.select("id").abortSignal(signal);
    if(error)throw error;
    if(uid!==owner)throw new Error("Account changed");
    if(signal.aborted)throw signal.reason;
    if(!updated.length){
+    if(driveOrigin)throw new Error("Drive entry changed before the Cloud copy was saved");
     const {error:insertError}=await sb.from(n).insert(row).abortSignal(signal);
     if(insertError)throw insertError;
    }
@@ -469,6 +473,7 @@ const AS={
 const DL={save:async({filename,data,album})=>window.LDL?LDL.save(data,filename,{album}):(()=>{const a=document.createElement("a"),u=URL.createObjectURL(data);a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);return{kind:"saved",msg:"Saved to Downloads"}})()}; // jalur sebenarnya ada di download.js
 window.claude={use:async n=>{const s=await ses();if(n=="user")return{id:async()=>s.user.id,me:async()=>({name:s.user.user_metadata?.name||"",email:s.user.email})};return{db:DB,assets:AS,downloads:DL}[n]||null}};
 window.LSB={async freshMediaURL(p){const owner=uid,key=p.aid;if(!owner||typeof key!=="string"||!key.startsWith(owner+"/"))throw new Error("Invalid media path");const {data,error}=await sb.storage.from("photos").createSignedUrl(key,3600);if(error)throw error;if(uid!==owner)throw new Error("Account changed");if(!data?.signedUrl)throw new Error("Media URL unavailable");signedCache.set(key,{url:data.signedUrl,expires:Date.now()+3600000});p.url=data.signedUrl;return p.url},reload:n=>load(n),loaded:n=>!!R[n],docs:n=>(R[n]||[]).map(r=>({...r.doc,id:r.id})),meta:(k,v)=>META.set(k,v),orphans:()=>orph().length,
+ promoteDrivePhoto:(id,data,source)=>put("photos",id,data,source),
  async hasPhoto(id){
   const owner=uid;
   if(!owner)throw new Error("Authentication required");
@@ -481,11 +486,20 @@ window.LSB={async freshMediaURL(p){const owner=uid,key=p.aid;if(!owner||typeof k
   const owner=uid;
   if(!owner)throw new Error("Authentication required");
   let recovered=0;
-  for(const row of orph().filter(row=>!id||row.id===id)){
+  for(const {_driveOrigin,...row} of orph().filter(row=>!id||row.id===id)){
    if(uid!==owner)throw new Error("Account changed");
-   const {error}=await sb.from("photos").insert(row);
-   if(error){
-    if(error.code!=="23505")continue;
+   let verify=false;
+   if(_driveOrigin){
+    const {id:photoId,user_id:photoOwner,...fields}=row;
+    const {data,error}=await drivePromotion(sb.from("photos").update(fields).eq("id",photoId).eq("user_id",photoOwner),_driveOrigin).select("id");
+    if(error)continue;
+    verify=!data.length;
+   }else{
+    const {error}=await sb.from("photos").insert(row);
+    if(error&&error.code!=="23505")continue;
+    verify=!!error;
+   }
+   if(verify){
     const {data,error:check}=await sb.from("photos").select("id,storage_path,google_drive_file_id").eq("user_id",owner).eq("id",row.id).maybeSingle();
     if(check||!data||data.storage_path!==(row.storage_path||null)||data.google_drive_file_id!==(row.google_drive_file_id||null))continue;
    }

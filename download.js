@@ -95,16 +95,22 @@ P.controls=actions=>{
   control.className="chip";control.type="button";control.textContent=text;control.onclick=onClick;
   bar.append(control);
  };
- button(actions.paused?"Resume":"Pause",actions.onPause);
- button("Cancel",actions.onCancel);
+ if(actions.label){
+  button(actions.label,actions.run);
+  button("Dismiss",()=>P.hide());
+ }else{
+  button(actions.paused?"Resume":"Pause",actions.onPause);
+  button("Cancel",actions.onCancel);
+ }
 };
 P.start=(title,sub="")=>{clearTimeout(hide);clearTimeout(raf);raf=0;floor=0;V={title,sub,pct:0,ind:false};mk();P.controls(null);el.classList.remove("done","err","out");flush();requestAnimationFrame(()=>el&&el.classList.add("in"))};
 // o: {title, sub, pct (0-100), ind (true = tanpa persentase)}
 P.set=o=>{if(!el)return;if(o.pct!=null){o.pct=Math.max(floor,Math.min(100,+o.pct||0));floor=o.pct}Object.assign(V,o);sched()};
-const end=(cls,title,sub,ms)=>{if(!el)mk();P.controls(null);clearTimeout(raf);raf=0;clearTimeout(hide);V.title=title;V.sub=sub||"";V.ind=false;if(cls=="done")V.pct=100;flush();el.classList.add(cls,"in");
+const end=(cls,title,sub,ms,action)=>{if(!el)mk();P.controls(action);clearTimeout(raf);raf=0;clearTimeout(hide);V.title=title;V.sub=sub||"";V.ind=false;if(cls=="done")V.pct=100;flush();el.classList.add(cls,"in");
+ if(action)return;
  hide=setTimeout(()=>{if(!el)return;el.classList.add("out");setTimeout(()=>{if(el&&el.classList.contains("out")){el.remove();el=null}},400)},ms)};
-P.done=(title,sub)=>end("done",title,sub,2600);
-P.fail=(title,sub)=>end("err",title,sub,6000);
+P.done=(title,sub,action)=>end("done",title,sub,2600,action);
+P.fail=(title,sub,action)=>end("err",title,sub,6000,action);
 P.hide=()=>{if(!el)return;clearTimeout(hide);clearTimeout(raf);raf=0;el.remove();el=null};
 return P;
 }

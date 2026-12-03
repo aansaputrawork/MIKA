@@ -35,20 +35,77 @@ IC.check="M5 12l5 5 9-10";IC.map="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 1
 /* ===== Thumbnail video (poster) =====
    Video tidak punya thumbnail gambar, jadi sebelumnya <img> mengarah ke file video (rusak) dan <video> kosong di beberapa browser.
    Sekarang: poster dibuat dari frame video saat upload (disimpan sebagai p.th); video lama dibuatkan otomatis saat dibutuhkan. */
-const VT={},VTB=new Set(),VTQ=[];let VTN=0;
+const VT={},VTB=new Set(),VTQ=[],VTFailed=new Map();let VTN=0;
 const VPH="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="270" height="480" viewBox="0 0 270 480"><rect width="270" height="480" fill="#1a1517"/><circle cx="135" cy="240" r="30" fill="#fff" fill-opacity=".14"/><path d="M126 225l24 15-24 15z" fill="#fff" fill-opacity=".85"/></svg>');
 const T=p=>{if(!isVid(p))return p.th||p.url;if(p.th)return p.th;if(VT[p.id])return VT[p.id];vtEnsure(p);return VPH};
-const vta=p=>isVid(p)?` data-vt="${p.id}"`:"";
-function vtGrab(src,cors){return new Promise((ok,no)=>{const v=document.createElement("video");let done=0,tm;
- const end=(e,r)=>{if(done)return;done=1;clearTimeout(tm);v.removeAttribute("src");try{v.load()}catch(x){}e?no(e):ok(r)};
- v.muted=true;v.defaultMuted=true;v.playsInline=true;v.preload="auto";v.setAttribute("muted","");v.setAttribute("playsinline","");if(cors)v.crossOrigin="anonymous";
- const draw=()=>{try{if(!v.videoWidth)return end(new Error("no frame"));const k=Math.min(1,900/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement("canvas");c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);c.getContext("2d").drawImage(v,0,0,c.width,c.height);c.toDataURL("image/jpeg",.1);end(null,{cv:c,w:v.videoWidth,h:v.videoHeight,dur:isFinite(v.duration)?v.duration:0})}catch(e){end(e)}};
- v.addEventListener("error",()=>end(new Error("video error")));
- v.addEventListener("loadeddata",()=>{try{const d=isFinite(v.duration)&&v.duration>0?v.duration:1;v.currentTime=Math.min(.5,d/2)}catch(e){draw()}});
- v.addEventListener("seeked",()=>requestAnimationFrame(draw));
- tm=setTimeout(()=>end(new Error("timeout")),12000);v.src=src})}
-function vtPaint(id,url,w,h){document.querySelectorAll(`[data-vt="${id}"]`).forEach(e=>{if(e.tagName=="IMG"){if(e.getAttribute("src")!==url)e.src=url;if(w&&h)e.style.aspectRatio=w+"/"+h}else e.style.backgroundImage=`url('${url}')`})}
-function vtFail(id){const p=S.photos.find(x=>x.id==id);if(!p||p.sp=="drive")return;document.querySelectorAll(`img[data-vt="${id}"]`).forEach(e=>{const v=document.createElement("video");v.className=e.className;v.setAttribute("style",e.getAttribute("style")||"");v.dataset.vt=id;v.muted=true;v.playsInline=true;v.preload="metadata";v.src=p.url+"#t=0.1";v.addEventListener("loadedmetadata",()=>v.classList.add("l"));e.replaceWith(v)})}
+const vta=p=>isVid(p)?` data-vt="${esc(p.id)}"`:"";
+function vtGrab(src,{cors=false,signal}={}){
+ return new Promise((resolve,reject)=>{
+  const video=document.createElement("video");
+  let finished=false,deadline,fallback,wakeDecoder;
+  const finish=(error,frame)=>{
+   if(finished)return;
+   finished=true;
+   clearTimeout(deadline);clearTimeout(fallback);clearTimeout(wakeDecoder);
+   signal?.removeEventListener("abort",abort);
+   video.pause();
+   video.removeAttribute("src");
+   video.remove();
+   video.load();
+   error?reject(error):resolve(frame);
+  };
+  const abort=()=>finish(signal.reason||new DOMException("Cancelled","AbortError"));
+  const draw=()=>{
+   const w=video.videoWidth,h=video.videoHeight;
+   if(finished||!w||!h||video.readyState<2)return;
+   try{
+    const k=Math.min(1,900/Math.max(w,h)),canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(w*k));canvas.height=Math.max(1,Math.round(h*k));
+    const context=canvas.getContext("2d");
+    context.drawImage(video,0,0,canvas.width,canvas.height);
+    context.getImageData(0,0,1,1); // Check that the frame can be exported as a JPEG.
+    finish(null,{cv:canvas,w,h,dur:Number.isFinite(video.duration)?video.duration:0});
+   }catch(error){finish(error)}
+  };
+  const dataReady=()=>{
+   if(!video.seeking)draw();
+   else fallback??=setTimeout(draw,350);
+  };
+  if(signal?.aborted){abort();return}
+  video.defaultMuted=video.muted=true;
+  video.playsInline=true;
+  video.preload="auto";
+  video.setAttribute("aria-hidden","true");
+  video.style.cssText="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
+  if(cors)video.crossOrigin="anonymous";
+  video.addEventListener("error",()=>finish(new Error("Video frame unavailable")));
+  video.addEventListener("loadedmetadata",()=>{
+   if(!Number.isFinite(video.duration)||video.duration<=0)return;
+   try{video.currentTime=Math.min(.4,video.duration/2)}catch(_){dataReady()}
+  },{once:true});
+  video.addEventListener("loadeddata",dataReady);
+  video.addEventListener("canplay",dataReady);
+  video.addEventListener("seeked",draw);
+  signal?.addEventListener("abort",abort,{once:true});
+  deadline=setTimeout(()=>finish(new Error("Video frame timed out")),12000);
+  wakeDecoder=setTimeout(()=>{
+   if(video.readyState>=2)draw();
+   else video.play().catch(()=>{});
+  },800);
+  document.body.append(video);
+  video.src=src;
+  video.load();
+ });
+}
+function vtPaint(id,url,w,h){
+ document.querySelectorAll(`[data-vt="${CSS.escape(String(id))}"]`).forEach(element=>{
+  if(element.tagName==="IMG"){
+   if(element.getAttribute("src")!==url)element.src=url;
+   if(w&&h&&element.style.aspectRatio)element.style.aspectRatio=w+"/"+h;
+  }else if(element.tagName==="VIDEO")element.poster=url;
+  else element.style.backgroundImage=`url('${url}')`;
+ });
+}
 
 function vtNext(){
  while(VTN<2&&VTQ.length){
@@ -59,9 +116,9 @@ function vtNext(){
    try{
     let g;
     if(p.sp=="drive"){
-     try{g=await vtGrab(await vidSrc(p),true)}
-     catch(e1){const b=await getBlob(p);src=URL.createObjectURL(b);own=true;g=await vtGrab(src,false)}
-    }else g=await vtGrab(src,true);
+     try{g=await vtGrab(await vidSrc(p),{cors:true})}
+     catch(e1){const b=await getBlob(p);src=URL.createObjectURL(b);own=true;g=await vtGrab(src)}
+    }else g=await vtGrab(src,{cors:true});
     const u=g.cv.toDataURL("image/jpeg",.78);
     VT[p.id]=u;
     if(!p.w||!p.h){p.w=g.w;p.h=g.h}
@@ -70,21 +127,23 @@ function vtNext(){
     if(!S.demo)g.cv.toBlob(async b=>{
      if(!b)return;
      try{
+      const current=S.photos.find(item=>item.id===p.id);
+      if(!current||current.th||current.aid!==p.aid)return;
       const f=Object.assign(
        new File([b],"t_"+(p.name||"video")+".jpg",{type:"image/jpeg"}),
        {_th:1}
       );
-      const tr=await assets.upload(f);
-      p.th=tr.url;
-      p.tid=tr.id;
-      await save(null,p.id,{...p},"photos");
+      const tr=await assets.upload(f,undefined,undefined,{sign:false});
+      const latest=S.photos.find(item=>item.id===p.id);
+      if(!latest||latest.th||latest.aid!==p.aid)return;
+      await save(null,p.id,{...latest,th:tr.url,tid:tr.id,w:latest.w||p.w,h:latest.h||p.h,dur:latest.dur||p.dur},"photos");
      }catch(e){}
     },"image/jpeg",.8);
    }catch(e){
-    console.error("MIKA THUMB ERROR",p.name,e);
-    vtFail(p.id);
+    VTFailed.set(p.id,Date.now());
    }finally{
     if(own)URL.revokeObjectURL(src);
+    VTB.delete(p.id);
     VTN--;
     vtNext();
    }
@@ -92,13 +151,25 @@ function vtNext(){
  }
 }
 function vtEnsure(p){
- if(!isVid(p)||p.th||VT[p.id]||VTB.has(p.id))return;
+ if(!isVid(p)||p.th||VT[p.id]||VTB.has(p.id)||!navigator.onLine)return;
+ if(Date.now()-(VTFailed.get(p.id)||0)<20000)return;
+ VTFailed.delete(p.id);
  if(!p.url&&!(p.sp=="drive"&&p.aid))return;
  VTB.add(p.id);
  VTQ.push(p);
  setTimeout(vtNext,0);
 }
-async function mkVThumb(f){const o=URL.createObjectURL(f);try{const g=await vtGrab(o,false),b=await new Promise(r=>g.cv.toBlob(r,"image/jpeg",.8));if(!b)return null;return{file:Object.assign(new File([b],"t_"+f.name+".jpg",{type:"image/jpeg"}),{_th:1}),w:g.w,h:g.h,dur:g.dur}}catch(e){return null}finally{setTimeout(()=>URL.revokeObjectURL(o),2000)}}
+async function mkVThumb(f,signal){
+ const url=URL.createObjectURL(f);
+ try{
+  const frame=await vtGrab(url,{signal});
+  const blob=await new Promise(resolve=>frame.cv.toBlob(resolve,"image/jpeg",.8));
+  if(!blob)return null;
+  const file=Object.assign(new File([blob],"t_"+f.name+".jpg",{type:"image/jpeg"}),{_th:1});
+  return {file,w:frame.w,h:frame.h,dur:frame.dur};
+ }catch(_){return null}
+ finally{URL.revokeObjectURL(url)}
+}
 const GEO=(()=>{try{return JSON.parse(localStorage.getItem("geo")||"{}")}catch(e){return{}}})(),GF=new Set();
 const gk=(la,lo)=>la.toFixed(1)+","+lo.toFixed(1),hasLoc=p=>typeof p.lat=="number"&&typeof p.lng=="number"&&isFinite(p.lat)&&isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
 const placeOf=p=>p.place||GEO[gk(p.lat,p.lng)]||(p.lat.toFixed(2)+", "+p.lng.toFixed(2));
@@ -132,7 +203,7 @@ async function optionalUploadDetail(run,fallback){
 }
 async function prepareUploadDetails(file,storage,category,thumbFallback){
  const image=file.type.startsWith("image/"),video=file.type.startsWith("video/");
- const frame=optionalUploadDetail(()=>image?mkThumb(file):video?mkVThumb(file):null,null);
+ const frame=optionalUploadDetail(signal=>image?mkThumb(file):video?mkVThumb(file,signal):null,null);
  const preview=optionalUploadDetail(async signal=>{
   const thumbnail=(await frame)?.file;
   if(signal.aborted)return null;
