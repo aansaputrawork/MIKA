@@ -146,7 +146,39 @@ async function run() {
     await viewer.locator("[data-c]").click();
     await viewer.waitFor({ state: "detached" });
 
+    const videoPreview=await page.evaluate(async()=>{
+      const source=await (await fetch("/fixture.webm")).blob();
+      const file=new File([source],"upload.webm",{type:"video/webm"});
+      // Some media engines deliver frame data without a seeked event.
+      const ignoreSeek=event=>{
+        if(event.target.getAttribute("aria-hidden")==="true")event.stopImmediatePropagation();
+      };
+      document.addEventListener("seeked",ignoreSeek,true);
+      let uploaded;
+      try{
+        const details=await prepareUploadDetails(file,{upload:async(candidate,_,signal,options)=>{
+          const bytes=new Uint8Array(await candidate.arrayBuffer());
+          uploaded={type:candidate.type,thumbnail:candidate._th,signature:Array.from(bytes.slice(0,2)),sign:options.sign,aborted:signal.aborted};
+          return {id:"user/thumbs/video.jpg",url:""};
+        }},"Auto");
+        return {tid:details.tid,category:details.cat,w:details.w,h:details.h,uploaded,
+          decoderCount:document.querySelectorAll('video[aria-hidden="true"]').length};
+      }finally{document.removeEventListener("seeked",ignoreSeek,true)}
+    });
+    assert.deepEqual(videoPreview,{
+      tid:"user/thumbs/video.jpg",category:"Motion",w:48,h:48,decoderCount:0,
+      uploaded:{type:"image/jpeg",thumbnail:1,signature:[255,216],sign:false,aborted:false},
+    });
+    await page.evaluate(()=>{
+      S.demo=true;
+      const video=S.photos.find(photo=>photo.id==="video");
+      video.th="";
+      render();
+    });
+    await page.waitForFunction(()=>document.querySelector('img[data-vt="video"]')?.src.startsWith("data:image/jpeg"));
+
     await page.evaluate(() => {
+      S.demo=false;
       S.photos = S.photos.filter(photo => photo.id !== "video");
       const media = S.photos[0].th;
       const nets = { isLoaded: true };
