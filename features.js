@@ -39,5 +39,24 @@ LF.dup=()=>{const g=new Map();S.photos.forEach(p=>{const k=p.hash||p.name+"|"+p.
 document.addEventListener("click",e=>{const b=e.target.closest("[data-lf]");if(b&&LF[b.dataset.lf])LF[b.dataset.lf]()});
 // Aplikasi native (Capacitor): login Google kembali lewat deep link com.mika.cloud://login-callback?code=...
 const cap=window.Capacitor;if(cap&&cap.isNativePlatform&&cap.isNativePlatform()){window.LOGIN_REDIRECT="com.mika.cloud://login-callback";
- cap.Plugins.App.addListener("appUrlOpen",async({url})=>{try{const c=new URL(url).searchParams.get("code");if(c){await sb.auth.exchangeCodeForSession(c);try{cap.Plugins.Browser.close()}catch(e){}location.reload()}}catch(e){}})}
+ let exchanging=false;
+ cap.Plugins.App.addListener("appUrlOpen",async({url})=>{
+  let callback;
+  try{callback=new URL(url)}catch(_){return}
+  if(callback.protocol!=="com.mika.cloud:"||callback.hostname!=="login-callback"||exchanging)return;
+  const code=callback.searchParams.get("code");
+  if(!code&&!callback.searchParams.has("error"))return;
+  exchanging=true;
+  try{
+   if(!code)throw new Error("Google sign-in cancelled");
+   const {data,error}=await sb.auth.exchangeCodeForSession(code);
+   if(error||!data?.session)throw error||new Error("No session was returned");
+   try{await cap.Plugins.Browser.close()}catch(_){}
+   location.reload();
+  }catch(_){
+   try{await cap.Plugins.Browser.close()}catch(_){}
+   if(typeof toast==="function")toast("Failed to finish Google sign-in. Please try again.");
+  }finally{exchanging=false}
+ });
+}
 })();
