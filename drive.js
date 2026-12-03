@@ -408,12 +408,13 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-dr]");if(b
 // ---- Menu Upload: dari perangkat ATAU impor dari Google Drive ----
 window.uploadMenu=()=>{
  const count=window.UploadQueue?.count()||0,drive=ok();
+ const targetAlbum=S.view==="album"?S.album:null;
  if(!drive&&!count)return upload();
  sheet(`<h3 style="margin-top:0">Upload</h3><button class=o data-x=dev>From this device</button>
   ${drive?'<button class=o data-x=drv>From Google Drive</button>':""}
   ${count?`<button class=o data-x=pending>Pending uploads (${count})</button>`:""}`,choice=>{
   if(choice==="dev")upload();
-  else if(choice==="drv")D.imp();
+  else if(choice==="drv")D.imp(undefined,targetAlbum);
   else if(choice==="pending")UploadQueue.show();
  });
 };
@@ -467,9 +468,9 @@ async function ingest(f0,o={}){
 // ======================= Impor dari Google Drive (pemilih bawaan MIKA) =======================
 const fmtSize=n=>{n=+n||0;if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(0)+" KB";if(n<1073741824)return (n/1048576).toFixed(1)+" MB";return (n/1073741824).toFixed(1)+" GB"};
 const fmtDriveDate=s=>{const d=new Date(s||"");return Number.isNaN(+d)?"":d.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"})};
-D.imp=async cid=>{
+D.imp=async (cid,targetAlbum=null)=>{
  const L=live();if(!L.length)return toast(MSG.not_connected);
- if(cid==null&&L.length>1)return sheet(`<h3 style="margin-top:0">Import from which account?</h3>`+L.map(d=>`<button class=o data-x="c:${esc(d.id)}">${esc(d.email||"")}${d.is_default?" (default)":""}</button>`).join(""),x=>{if(x&&x.startsWith("c:"))D.imp(x.slice(2))});
+ if(cid==null&&L.length>1)return sheet(`<h3 style="margin-top:0">Import from which account?</h3>`+L.map(d=>`<button class=o data-x="c:${esc(d.id)}">${esc(d.email||"")}${d.is_default?" (default)":""}</button>`).join(""),x=>{if(x&&x.startsWith("c:"))D.imp(x.slice(2),targetAlbum)});
  if(cid==null)cid=L[0].id;
  if(D.importing||D.busy)return toast("Another Drive task is already running");
  const chosen=new Set(),urls=new Set(),s=document.createElement("div");s.className="sheet";
@@ -534,7 +535,7 @@ D.imp=async cid=>{
   const el=e.target.closest("[data-gd-id]");if(el){const id=el.dataset.gdId;chosen.has(id)?chosen.delete(id):chosen.add(id);paint()}
  });
  search.addEventListener("input",()=>{clearTimeout(timer);timer=setTimeout(()=>{term=search.value.trim();load(true)},350)});
- go.onclick=()=>{const ids=[...chosen];close();if(ids.length)D.doImport(cid,ids)};
+ go.onclick=()=>{const ids=[...chosen];close();if(ids.length)D.doImport(cid,ids,targetAlbum)};
  load(true);
 };
 async function readBody(r,cb){const len=+r.headers.get("content-length")||0;if(!r.body||!r.body.getReader)return r.blob();
@@ -544,37 +545,40 @@ async function importBlob(cid,f,cb){
  if(!r.ok){const j=await r.json().catch(()=>({}));throw E(j.code||"error",j.message||"Could not download the selected file from Google Drive")}
  const b=await readBody(r,cb);if(!b.size)throw E("error","Google Drive returned an empty file");return b;
 }
-D.doImport=async(cid,ids)=>{
+D.doImport=async(cid,ids,targetAlbum=null)=>{
  if(!Array.isArray(ids)||!ids.length)return toast("No files selected");
  if(D.importing||D.busy)return toast("Another Drive task is already running");
  D.importing=true;LProg.start("Importing from Google Drive","Reading selected files…");LProg.set({ind:true});
+ const retry={label:"Retry",run:()=>D.doImport(cid,ids,targetAlbum)};
  try{
   const files=[],skipped=[];
   for(let i=0;i<ids.length;i+=50){const j=await call("import_info",{conn_id:cid,ids:ids.slice(i,i+50)});files.push(...(j.files||[]));skipped.push(...(j.skipped||[]))}
   if(!files.length){console.warn("MIKA Drive import: no readable media returned",{selected:ids.length,skipped});
-   return LProg.fail("Nothing to import",skipped.length&&skipped[0].code!="not_media"?`Google Drive couldn't read the selected file (${skipped[0].code||"access error"}). Reconnect the account in Profile and try again.`:"The selected items are not supported photos or videos.")}
-  const cloud=new Set(),linked=new Map(),deleted=new Set();
-  for(const photo of [...LSB.docs("photos"),...S.trash||[]]){
+   return LProg.fail("Nothing to import",skipped.length&&skipped[0].code==="not_media"?"The selected items are not supported photos or videos.":`Google Drive couldn't read the selected files (${skipped[0]?.code||"no files returned"}).`,retry)}
+  const cloud=new Map(),linked=new Map(),deleted=new Set(),libraryIds=new Set();
+  for(const photo of [...LSB.docs("photos"),...(S.trash||[])]){
    for(const id of driveMediaIds(photo)){
     if(photo.del)deleted.add(id);
-    else if(photo.sp==="supabase")cloud.add(id);
+    else if(photo.sp==="supabase"&&!cloud.has(id))cloud.set(id,photo.id);
     else if(photo.sp==="drive"&&!linked.has(id))linked.set(id,photo);
    }
   }
   const todo=files.filter(({id})=>!cloud.has(id)&&!deleted.has(id));
-  if(!todo.length)return LProg.done("Nothing new to import",files.some(f=>deleted.has(f.id))?
-   "Some selected files are in Recently Deleted. Restore them before importing.":"All selected files are already in MIKA Cloud.");
+  for(const {id} of files)if(cloud.has(id))libraryIds.add(cloud.get(id));
+  const unreported=ids.length-new Set([...files,...skipped].map(file=>file.id)).size;
+  const unavailable=skipped.length+Math.max(0,unreported)+files.filter(f=>deleted.has(f.id)&&!cloud.has(f.id)).length;
   // Bobot tiap file = ukurannya, jadi persentase total bergerak rata (bukan melompat per file).
-  const W=todo.map(f=>Math.max(1,+f.size||1)),T=W.reduce((a,b)=>a+b,0);let before=0,n=0,bad=0,lastErr="";
+  const W=todo.map(f=>Math.max(1,+f.size||1)),T=W.reduce((a,b)=>a+b,0);
+  let before=0,n=0,bad=unavailable,lastErr=unavailable?"Some selected files were unavailable or moved to Recently Deleted.":"";
   const tot=todo.length,mbs=x=>(x/1048576).toFixed(x>=1e7?0:1);
   LProg.set({ind:false,pct:0});
   for(let i=0;i<tot;i++){
    const f=todo[i],w=W[i],at=i+1,tag=`${at} of ${tot} · ${f.name||"file"}`,pc=fr=>(before+w*fr)/T*100;
    LProg.set({title:tot>1?`Importing ${at} of ${tot}`:"Importing 1 file",sub:`Downloading · ${tag}`,pct:pc(0)});
    try{
-    const existing=linked.get(f.id);
-    if(LSB.orphans()&&await LSB.retryOrphans(existing?.id||"drive-import:"+f.id)){
-     n++;before+=w;LProg.set({pct:before/T*100});continue;
+    const existing=linked.get(f.id),recordId=existing?.id||"drive-import:"+f.id;
+    if(LSB.orphans()&&await LSB.retryOrphans(recordId)){
+     libraryIds.add(recordId);n++;before+=w;LProg.set({pct:before/T*100});continue;
     }
     if(window.LQ?.max&&f.size>LQ.max)throw E("too_large");
     const blob=await importBlob(cid,f,(got,len)=>{const total=len||+f.size||0;LProg.set({sub:`Downloading ${mbs(got)}${total?" / "+mbs(total):""} MB · ${f.name||"file"}`,pct:pc(total?Math.min(.5,got/total*.5):.25)})});
@@ -583,20 +587,34 @@ D.doImport=async(cid,ids)=>{
     if(!mime)throw E("not_media");
     const file=new File([blob],f.name||("Google-Drive-"+f.id),{type:mime,lastModified:Date.parse(f.created||"")||Date.now()});
     LProg.set({sub:`Uploading · ${tag}`,pct:pc(.5)});
-    await ingest(file,{mode:"supabase",srcDriveId:f.id,linked:existing,meta:f,prog:p=>LProg.set({sub:`Uploading ${Math.round(p)}% · ${f.name||"file"}`,pct:pc(.5+Math.min(.48,p/100*.48))}),
+    const id=await ingest(file,{mode:"supabase",srcDriveId:f.id,linked:existing,meta:f,prog:p=>LProg.set({sub:`Uploading ${Math.round(p)}% · ${f.name||"file"}`,pct:pc(.5+Math.min(.48,p/100*.48))}),
      thumbFallback:async signal=>{const r=await raw("import_thumb",{conn_id:cid,file_id:f.id},signal);if(!r.ok)return null;const tb=await r.blob();return tb.size&&/^image\//.test(tb.type||"")?new File([tb],"t_"+file.name+".jpg",{type:tb.type}):null}});
+    libraryIds.add(id);
     n++;
    }catch(e){
     console.error("MIKA Drive import failed",f.id,e);bad++;lastErr=`${f.name||"file"}: ${e.message||"unknown error"}`;
-    if(["cloud_quota","offline","unauthorized","token_expired"].includes(e.code))break;
+    if(["cloud_quota","offline","unauthorized","token_expired"].includes(e.code)){bad+=tot-i-1;break}
    }
    before+=w;LProg.set({pct:before/T*100});
   }
-  await LSB.reload("photos");
-  if(bad&&!n)LProg.fail("Import failed",lastErr);
-  else if(bad)LProg.fail(`Imported ${n}, ${bad} failed`,lastErr);
-  else LProg.done(`Imported ${n} file${n==1?"":"s"} into MIKA Cloud`);
- }catch(e){console.error("MIKA Drive import failed",e);LProg.fail("Import failed",e.message||"Something went wrong")}
+  if(n)await LSB.reload("photos");
+  const album=targetAlbum&&S.albums.find(item=>item.id===targetAlbum);
+  if(album&&libraryIds.size){
+   const ids=[...new Set([...(album.ids||[]),...libraryIds])];
+   if(ids.length!==(album.ids||[]).length)await save(null,album.id,{...album,ids,cover:album.cover||ids[0]},"albums");
+  }
+  if(bad)LProg.fail(n?`Imported ${n}, ${bad} not imported`:"Import failed",lastErr,retry);
+  else{
+   const hasVideo=files.some(file=>/^video\//i.test(file.mime||guessMime(file.name)));
+   const viewVideos=!album&&hasVideo?{label:"View Videos",run:()=>{
+    LProg.hide();
+    S.sm={...SM.videos,key:"videos"};
+    S.view="albsm";S.cat="All";render();
+   }}:undefined;
+   LProg.done(n?`Imported ${n} file${n===1?"":"s"} into MIKA Cloud`:"Files already in MIKA Cloud",
+    album?`Album: ${album.name}`:"",viewVideos);
+  }
+ }catch(e){console.error("MIKA Drive import failed",e);LProg.fail("Import failed",e.message||"Something went wrong",retry)}
  finally{D.importing=false}
 };
 

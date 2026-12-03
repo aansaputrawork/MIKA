@@ -631,7 +631,7 @@ async function run() {
       window.MIKA_CONFIG={SUPABASE_URL:location.origin, SUPABASE_ANON_KEY:"test"};
     });
     const driveCalls=[];
-    let releaseFolder;
+    let releaseFolder,skipVideoOnce=true;
     const changesCursor="fixture-cursor";
     let sawChanges;
     const changesRequested=new Promise(resolve=>{sawChanges=resolve});
@@ -651,7 +651,14 @@ async function run() {
       },{id:"linked-photo",name:"linked.heic",mime:"image/heic",size:heic.length},
       {id:"linked-video",name:"linked.webm",mime:"video/webm",size:video.length}];
       if(request.action==="list_media")return route.fulfill({json:{files:media.map(file=>({...file,mimeType:file.mime}))}});
-      if(request.action==="import_info")return route.fulfill({json:{files:media.filter(file=>request.ids.includes(file.id))}});
+      if(request.action==="import_info"){
+        const skipVideo=skipVideoOnce&&request.ids.includes("linked-video");
+        if(skipVideo)skipVideoOnce=false;
+        return route.fulfill({json:{
+          files:media.filter(file=>request.ids.includes(file.id)&&!(skipVideo&&file.id==="linked-video")),
+          skipped:skipVideo?[{id:"linked-video",code:"drive_error"}]:[],
+        }});
+      }
       if(request.action==="import_download")return request.file_id==="linked-video"
         ?route.fulfill({body:video,contentType:"video/webm"})
         :route.fulfill({body:heic,contentType:"image/heic"});
@@ -712,20 +719,28 @@ async function run() {
         promotedDriveRows.push({id,row,source});
         Object.assign(rows.find(item=>item.id===id),row,{sp:"supabase"});
       };
-      uploadMenu();
+      S.albums=[{id:"drive-import-album",name:"Imported memories",ids:[]}];
+      S.view="album";S.album=S.albums[0].id;render();
     });
+    await page.locator("[data-up]").click();
     await page.getByRole("button",{name:"From Google Drive"}).click();
     await page.locator('[data-gd-id="linked-photo"]').click();
     await page.locator('[data-gd-id="linked-video"]').click();
     await page.getByRole("button",{name:"Import 2 selected files"}).click();
+    await page.waitForFunction(()=>document.querySelector(".lp-t")?.textContent==="Imported 1, 1 not imported");
+    assert.deepEqual(await page.evaluate(()=>S.albums[0].ids),["album-photo"]);
+    await page.locator(".lp-controls").getByRole("button",{name:"Retry"}).click();
     await page.waitForFunction(()=>promotedDriveRows.length===2);
     assert.deepEqual(await page.evaluate(()=>promotedDriveRows.map(({id,row,source})=>[id,source,row.type,row.fav,row.name])),[
       ["album-photo","linked-photo","image/heic",true,"Photo in album"],
       ["album-video","linked-video","video/webm",true,"Video in album"],
     ]);
     await page.waitForFunction(()=>!LDrive.importing);
+    assert.deepEqual(await page.evaluate(()=>S.albums[0].ids),["album-photo","album-video"]);
     await page.evaluate(()=>LDrive.doImport("drive",["linked-photo","linked-video"]));
     assert.equal(driveCalls.filter(call=>call.action==="import_download"&&call.file_id.startsWith("linked-")).length,2);
+    await page.locator(".lp-controls").getByRole("button",{name:"View Videos"}).click();
+    assert.equal(await page.evaluate(()=>S.sm.key),"videos");
     const scans=driveCalls.filter(call=>call.parent_id==="selected").length;
     assert.equal(scans,1);
     await page.evaluate(()=>localStorage.setItem("test-drive-reload","1"));
