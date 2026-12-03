@@ -645,11 +645,16 @@ async function run() {
        await new Promise(resolve=>{releaseFolder=resolve});
        return route.fulfill({json:{files:[],cursor:"next-cursor"}}).catch(()=>{});
       }
-      if(request.action==="import_info")return route.fulfill({json:{files:[{
+      const media=[{
         id:"imported-heic",name:"from-drive.heic",mime:"image/heic",size:heic.length,
         imageMediaMetadata:{cameraModel:"Drive fallback",time:"2026:08:17 12:34:56"},
-      }]}});
-      if(request.action==="import_download")return route.fulfill({body:heic,contentType:"image/heic"});
+      },{id:"linked-photo",name:"linked.heic",mime:"image/heic",size:heic.length},
+      {id:"linked-video",name:"linked.webm",mime:"video/webm",size:video.length}];
+      if(request.action==="list_media")return route.fulfill({json:{files:media.map(file=>({...file,mimeType:file.mime}))}});
+      if(request.action==="import_info")return route.fulfill({json:{files:media.filter(file=>request.ids.includes(file.id))}});
+      if(request.action==="import_download")return request.file_id==="linked-video"
+        ?route.fulfill({body:video,contentType:"video/webm"})
+        :route.fulfill({body:heic,contentType:"image/heic"});
       if(request.action==="import_thumb")return route.fulfill({status:404});
       if(request.action!=="list_gallery")return route.fulfill({json:{drives:[{id:"drive",email:"test@example.invalid",status:"connected"}]}});
       if(request.flat_folders)return route.fulfill({json:{files:[
@@ -696,6 +701,31 @@ async function run() {
     assert.equal(imported.date,savedMetadata.date);
     assert.equal(imported.lat,savedMetadata.lat);
     assert.equal(imported.lng,savedMetadata.lng);
+    await page.evaluate(()=>{
+      const rows=[
+        {id:"album-photo",aid:"linked-photo",name:"Photo in album",fav:true,sp:"drive",source_drive_id:"linked-photo"},
+        {id:"album-video",aid:"linked-video",name:"Video in album",fav:true,sp:"drive",source_drive_id:"linked-video"},
+      ];
+      window.promotedDriveRows=[];
+      LSB.docs=()=>rows;
+      LSB.promoteDrivePhoto=async(id,row,source)=>{
+        promotedDriveRows.push({id,row,source});
+        Object.assign(rows.find(item=>item.id===id),row,{sp:"supabase"});
+      };
+      uploadMenu();
+    });
+    await page.getByRole("button",{name:"From Google Drive"}).click();
+    await page.locator('[data-gd-id="linked-photo"]').click();
+    await page.locator('[data-gd-id="linked-video"]').click();
+    await page.getByRole("button",{name:"Import 2 selected files"}).click();
+    await page.waitForFunction(()=>promotedDriveRows.length===2);
+    assert.deepEqual(await page.evaluate(()=>promotedDriveRows.map(({id,row,source})=>[id,source,row.type,row.fav,row.name])),[
+      ["album-photo","linked-photo","image/heic",true,"Photo in album"],
+      ["album-video","linked-video","video/webm",true,"Video in album"],
+    ]);
+    await page.waitForFunction(()=>!LDrive.importing);
+    await page.evaluate(()=>LDrive.doImport("drive",["linked-photo","linked-video"]));
+    assert.equal(driveCalls.filter(call=>call.action==="import_download"&&call.file_id.startsWith("linked-")).length,2);
     const scans=driveCalls.filter(call=>call.parent_id==="selected").length;
     assert.equal(scans,1);
     await page.evaluate(()=>localStorage.setItem("test-drive-reload","1"));

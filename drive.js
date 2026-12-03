@@ -423,11 +423,12 @@ const R2=(()=>{let t=0;return()=>{const n=Date.now();if(n-t<1500||!document.quer
 const MIME={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",heic:"image/heic",heif:"image/heif",avif:"image/avif",bmp:"image/bmp",mp4:"video/mp4",m4v:"video/mp4",mov:"video/quicktime",webm:"video/webm","3gp":"video/3gpp",mkv:"video/x-matroska"};
 const guessMime=n=>MIME[(String(n||"").split(".").pop()||"").toLowerCase()]||"";
 const isMedia=f=>/^(image|video)\//.test(f.type||"")||!!guessMime(f.name);
+const driveMediaIds=p=>[p.source_drive_id,p.gid,p.bid,p.sp==="drive"?p.aid:null].filter(Boolean);
 const fpOf=f=>[f.name,f.size,f.lastModified].join("|");
 const contentHash=async f=>{if(f.size>32*1024*1024||!globalThis.crypto?.subtle)return "";try{return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await f.arrayBuffer())),b=>b.toString(16).padStart(2,"0")).join("")}catch(e){return ""}};
 // Indeks perpustakaan untuk deteksi duplikat. Memakai data adapter (bukan S) supaya tidak bergantung pada kapan UI selesai render.
 const lib=()=>{const fp=new Set(),ns=new Set(),dr=new Set(),all=[...LSB.docs("photos"),...((typeof S!="undefined"&&S.trash)||[])];
- for(const p of all){if(p.src_fp)fp.add(p.src_fp);if(p.name&&p.size)ns.add(p.name+"|"+p.size);[p.source_drive_id,p.gid,p.bid,p.sp=="drive"?p.aid:null].forEach(x=>x&&dr.add(x))}
+ for(const p of all){if(p.src_fp)fp.add(p.src_fp);if(p.name&&p.size)ns.add(p.name+"|"+p.size);driveMediaIds(p).forEach(x=>dr.add(x))}
  return{fp,ns,dr,used:all.reduce((a,p)=>a+(p.sp=="drive"?0:(+p.size||0)),0)}};
 const isDup=async f=>{const hash=await contentHash(f);return !!hash&&LSB.docs("photos").some(p=>!p.del&&p.sha256===hash&&Number(p.size)===f.size)};
 const saveRow=async(id,row)=>{if(typeof save=="function")return save(null,id,row,"photos");return(await window.claude.use("db")).collection("photos").doc(id).set(row)};
@@ -445,11 +446,17 @@ async function ingest(f0,o={}){
   const {metadata:originalMetadata,...details}=await prepareUploadDetails(file,A,o.category||S.prefs?.cat||"Auto",o.thumbFallback);
   const metadata={...PhotoMetadata.fromDrive(m.imageMediaMetadata||{time:m.taken}),...originalMetadata};
   const date=metadata.date??(Date.parse(m.created||"")||f0.lastModified||Date.now());
-  const id=file._mikaPhotoId||"p"+Date.now()+"_"+Math.random().toString(36).slice(2,6);
+  const id=o.linked?.id||file._mikaPhotoId||(o.srcDriveId?"drive-import:"+o.srcDriveId:"p"+Date.now()+"_"+Math.random().toString(36).slice(2,6));
   const row={...metadata,...details,w:+m.w||details.w,h:+m.h||details.h,dur:+m.dur||details.dur,
    name:file.name,url:up.url,aid:up.id,up:Date.now(),type:mime,size:up.sizeBytes||file.size,date,fav:false,hash:"",src_fp:fpOf(f0)};
   if(o.srcDriveId)row.source_drive_id=o.srcDriveId;
-  await saveRow(id,row);
+  if(o.linked){
+   const {gconn,del,...existing}=LSB.docs("photos").find(p=>p.id===id)||o.linked;
+   await LSB.promoteDrivePhoto(id,{
+    ...row,...existing,aid:row.aid,url:row.url,th:row.th||existing.th,tid:row.tid||existing.tid,
+    type:row.type,size:row.size,source_drive_id:o.srcDriveId,
+   },o.srcDriveId);
+  }else await saveRow(id,row);
   return id;
  }catch(e){
   // A database error may arrive after commit; never delete uploaded originals here.
@@ -539,15 +546,24 @@ async function importBlob(cid,f,cb){
 }
 D.doImport=async(cid,ids)=>{
  if(!Array.isArray(ids)||!ids.length)return toast("No files selected");
- if(D.importing)return toast("An import is already running");
+ if(D.importing||D.busy)return toast("Another Drive task is already running");
  D.importing=true;LProg.start("Importing from Google Drive","Reading selected files…");LProg.set({ind:true});
  try{
   const files=[],skipped=[];
   for(let i=0;i<ids.length;i+=50){const j=await call("import_info",{conn_id:cid,ids:ids.slice(i,i+50)});files.push(...(j.files||[]));skipped.push(...(j.skipped||[]))}
   if(!files.length){console.warn("MIKA Drive import: no readable media returned",{selected:ids.length,skipped});
    return LProg.fail("Nothing to import",skipped.length&&skipped[0].code!="not_media"?`Google Drive couldn't read the selected file (${skipped[0].code||"access error"}). Reconnect the account in Profile and try again.`:"The selected items are not supported photos or videos.")}
-  const have=lib().dr,todo=files.filter(f=>!have.has(f.id));
-  if(!todo.length)return LProg.done("Already imported","All selected files are already in your MIKA library");
+  const cloud=new Set(),linked=new Map(),deleted=new Set();
+  for(const photo of [...LSB.docs("photos"),...S.trash||[]]){
+   for(const id of driveMediaIds(photo)){
+    if(photo.del)deleted.add(id);
+    else if(photo.sp==="supabase")cloud.add(id);
+    else if(photo.sp==="drive"&&!linked.has(id))linked.set(id,photo);
+   }
+  }
+  const todo=files.filter(({id})=>!cloud.has(id)&&!deleted.has(id));
+  if(!todo.length)return LProg.done("Nothing new to import",files.some(f=>deleted.has(f.id))?
+   "Some selected files are in Recently Deleted. Restore them before importing.":"All selected files are already in MIKA Cloud.");
   // Bobot tiap file = ukurannya, jadi persentase total bergerak rata (bukan melompat per file).
   const W=todo.map(f=>Math.max(1,+f.size||1)),T=W.reduce((a,b)=>a+b,0);let before=0,n=0,bad=0,lastErr="";
   const tot=todo.length,mbs=x=>(x/1048576).toFixed(x>=1e7?0:1);
@@ -556,12 +572,18 @@ D.doImport=async(cid,ids)=>{
    const f=todo[i],w=W[i],at=i+1,tag=`${at} of ${tot} · ${f.name||"file"}`,pc=fr=>(before+w*fr)/T*100;
    LProg.set({title:tot>1?`Importing ${at} of ${tot}`:"Importing 1 file",sub:`Downloading · ${tag}`,pct:pc(0)});
    try{
-    // Tahap: unduh dari Drive 0–50%, unggah ke MIKA Cloud 50–98%, simpan data 98–100%
+    const existing=linked.get(f.id);
+    if(LSB.orphans()&&await LSB.retryOrphans(existing?.id||"drive-import:"+f.id)){
+     n++;before+=w;LProg.set({pct:before/T*100});continue;
+    }
+    if(window.LQ?.max&&f.size>LQ.max)throw E("too_large");
     const blob=await importBlob(cid,f,(got,len)=>{const total=len||+f.size||0;LProg.set({sub:`Downloading ${mbs(got)}${total?" / "+mbs(total):""} MB · ${f.name||"file"}`,pct:pc(total?Math.min(.5,got/total*.5):.25)})});
-    const mime=f.mime||blob.type||guessMime(f.name)||"application/octet-stream";
+    if(f.size>0&&blob.size!==f.size)throw E("error","Google Drive returned an incomplete file. Retry the import.");
+    const mime=[f.mime,blob.type,guessMime(f.name)].find(type=>/^(image|video)\//i.test(type||""));
+    if(!mime)throw E("not_media");
     const file=new File([blob],f.name||("Google-Drive-"+f.id),{type:mime,lastModified:Date.parse(f.created||"")||Date.now()});
     LProg.set({sub:`Uploading · ${tag}`,pct:pc(.5)});
-    await ingest(file,{mode:"supabase",srcDriveId:f.id,meta:f,prog:p=>LProg.set({sub:`Uploading ${Math.round(p)}% · ${f.name||"file"}`,pct:pc(.5+Math.min(.48,p/100*.48))}),
+    await ingest(file,{mode:"supabase",srcDriveId:f.id,linked:existing,meta:f,prog:p=>LProg.set({sub:`Uploading ${Math.round(p)}% · ${f.name||"file"}`,pct:pc(.5+Math.min(.48,p/100*.48))}),
      thumbFallback:async signal=>{const r=await raw("import_thumb",{conn_id:cid,file_id:f.id},signal);if(!r.ok)return null;const tb=await r.blob();return tb.size&&/^image\//.test(tb.type||"")?new File([tb],"t_"+file.name+".jpg",{type:tb.type}):null}});
     n++;
    }catch(e){

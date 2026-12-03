@@ -308,3 +308,50 @@ test("renames the recovery journal while preserving both accounts and reading ol
  assert.equal(store.has("lumen_orphans"),false);
  assert.deepEqual(JSON.parse(store.get("mika_orphans")),[{...owner,data:{name:"newer"}},other]);
 });
+
+test("Drive import only promotes a live linked row and retries recovery without inserting", async()=>{
+  const owner="owner",sourceId="drive-file",storagePath="owner/copied.mp4",updates=[],journal=new Map();
+  const window={MIKA_CONFIG:{SUPABASE_URL:"https://test.invalid",SUPABASE_ANON_KEY:"test"}};
+  let live=false;
+  const client={
+    auth:{getSession:async()=>response(session(owner)),onAuthStateChange(){}},
+    from:()=>({
+      insert:()=>assert.fail("An existing Drive item must keep its library row"),
+      select:()=>({eq(){return this},order(){return this},limit:async()=>({data:[]})}),
+      update(fields){
+        const filters={};
+        return {
+          eq(key,value){filters[key]=value;return this},
+          is(key,value){filters[key]=value;return this},
+          select(){return this},
+          async abortSignal(){return await this},
+          then(resolve){
+            updates.push({fields,filters});
+            resolve({data:live?[{id:"same-row"}]:[]});
+          },
+        };
+      },
+    }),
+  };
+  vm.runInNewContext(source,{
+    window,supabase:{createClient:()=>client},AbortController,setTimeout:()=>0,clearTimeout,
+    localStorage:{getItem:key=>journal.get(key),setItem:(key,value)=>journal.set(key,value)},
+  });
+  await window.claude.use("user");
+  window.LSB.meta(storagePath,{prov:"supabase",bs:"none"});
+  await assert.rejects(window.LSB.promoteDrivePhoto("same-row",{
+    aid:storagePath,type:"video/mp4",source_drive_id:sourceId,fav:true,
+  },sourceId),{code:"metadata_pending"});
+  assert.equal(window.LSB.orphans(),1);
+  live=true;
+  assert.equal(await window.LSB.retryOrphans("same-row"),1);
+  assert.equal(window.LSB.orphans(),0);
+  assert.equal(updates.length,2);
+  for(const {fields,filters} of updates){
+    assert.deepEqual(filters,{id:"same-row",user_id:owner,deleted_at:null,storage_path:null,google_drive_file_id:sourceId});
+    assert.equal(fields.data.fav,true);
+    assert.equal(fields.storage_path,storagePath);
+    assert.equal(fields.google_drive_file_id,null);
+    assert.equal("_driveOrigin" in fields,false);
+  }
+});
