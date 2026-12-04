@@ -37,7 +37,26 @@ LF.dup=()=>{const g=new Map();S.photos.forEach(p=>{const k=p.hash||p.name+"|"+p.
  const extra=d.flatMap(a=>[...a].sort((x,y)=>(x.up||x.date)-(y.up||y.date)).slice(1));
  sheet(`<h3 style="margin-top:0">${d.length} duplicate group${d.length>1?"s":""}</h3><div class=mas style="columns:3">${d.map(a=>isVid(a[0])?"":`<img src="${T(a[0])}" style="opacity:1">`).join("")}</div><button class=o data-x=go>Move ${extra.length} cop${extra.length>1?"ies":"y"} to Recently Deleted</button>`,x=>{if(x=="go")delPhotos(extra)})};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-lf]");if(b&&LF[b.dataset.lf])LF[b.dataset.lf]()});
-// Aplikasi native (Capacitor): login Google kembali lewat deep link com.mika.cloud://login-callback?code=...
-const cap=window.Capacitor;if(cap&&cap.isNativePlatform&&cap.isNativePlatform()){window.LOGIN_REDIRECT="com.mika.cloud://login-callback";
- cap.Plugins.App.addListener("appUrlOpen",async({url})=>{try{const c=new URL(url).searchParams.get("code");if(c){await sb.auth.exchangeCodeForSession(c);try{cap.Plugins.Browser.close()}catch(e){}location.reload()}}catch(e){}})}
+// Aplikasi native (Capacitor): login Google kembali lewat deep link com.mika.cloud.staging://login-callback?code=...
+const cap=window.Capacitor;if(cap&&cap.isNativePlatform&&cap.isNativePlatform()){window.LOGIN_REDIRECT="com.mika.cloud.staging://login-callback";
+ let exchanging=false;
+ cap.Plugins.App.addListener("appUrlOpen",async({url})=>{
+  let callback;
+  try{callback=new URL(url)}catch(_){return}
+  if(callback.protocol!=="com.mika.cloud.staging:"||callback.hostname!=="login-callback"||exchanging)return;
+  const code=callback.searchParams.get("code");
+  if(!code&&!callback.searchParams.has("error"))return;
+  exchanging=true;
+  try{
+   if(!code)throw new Error("Google sign-in cancelled");
+   const {data,error}=await sb.auth.exchangeCodeForSession(code);
+   if(error||!data?.session)throw error||new Error("No session was returned");
+   try{await cap.Plugins.Browser.close()}catch(_){}
+   location.reload();
+  }catch(_){
+   try{await cap.Plugins.Browser.close()}catch(_){}
+   if(typeof toast==="function")toast("Failed to finish Google sign-in. Please try again.");
+  }finally{exchanging=false}
+ });
+}
 })();

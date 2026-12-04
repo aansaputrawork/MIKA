@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>MIKA</string>
+	<string>MIKA Staging</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -72,10 +72,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.mika.cloud</string>
+			<string>com.mika.cloud.staging</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.mika.cloud</string>
+				<string>com.mika.cloud.staging</string>
 			</array>
 		</dict>
 	</array>

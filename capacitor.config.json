@@ -1,1 +1,8 @@
-{ "appId": "com.mika.cloud", "appName": "MIKA", "webDir": "www", "server": { "androidScheme": "https" } }
+{
+  "appId": "com.mika.cloud.staging",
+  "appName": "MIKA Staging",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

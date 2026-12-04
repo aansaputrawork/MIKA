@@ -41,10 +41,11 @@ function show(sb){return new Promise(done=>{
   try{const{error}=await sb.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});say(error?error.message:"Check your email for the reset link.",!error)}catch(x){say("No internet connection.")}};
  $("#llf").onclick=reset;$("#llr").onclick=reset;
  $("#llg").onclick=async()=>{if(busy)return;const nat=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());busy=true;say("");
-  try{const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.LOGIN_REDIRECT||location.origin+location.pathname,skipBrowserRedirect:nat}});busy=false;
+  try{const r=await sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.LOGIN_REDIRECT||location.origin+location.pathname,skipBrowserRedirect:nat,queryParams:{prompt:"select_account"}}});
    if(r.error){say(r.error.message);return}
    if(r.data&&r.data.session){el.remove();done(r.data.session);return}
-   if(nat&&r.data&&r.data.url)Capacitor.Plugins.Browser.open({url:r.data.url})}catch(x){busy=false;say("No internet connection.")}};
+   if(nat&&r.data?.url)await Capacitor.Plugins.Browser.open({url:r.data.url});
+  }catch(x){say("Couldn’t open Google sign-in. Please try again.")}finally{busy=false}};
  $("form.ll-f").onsubmit=async ev=>{ev.preventDefault();if(busy)return;const c={email:em.value.trim(),password:pw.value};if(!c.email||!c.password){say("Enter your email and password.");return}
   busy=true;btn.disabled=true;say("");let r;
   try{r=signup?await sb.auth.signUp(c):await sb.auth.signInWithPassword(c)}catch(x){busy=false;btn.disabled=false;say("No internet connection.");return}
